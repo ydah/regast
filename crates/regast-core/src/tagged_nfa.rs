@@ -104,9 +104,10 @@ impl TaggedNfa {
             let mut next = Vec::new();
             for &state in &current {
                 for transition in &self.states[state as usize].transitions {
-                    if let Transition::Class { set, target, .. } = transition
-                        && pool.get_class_set(*set).contains(c)
-                    {
+                    let Transition::Class { set, target, .. } = transition else {
+                        continue;
+                    };
+                    if pool.get_class_set(*set).contains(c) {
                         next.push(*target);
                     }
                 }

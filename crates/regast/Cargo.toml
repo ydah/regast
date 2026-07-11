@@ -2,13 +2,14 @@
 name = "regast"
 version.workspace = true
 edition.workspace = true
+rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 description = "Regular expressions with first-class syntax and parse trees"
 
 [dependencies]
-regast-core = { path = "../regast-core" }
-regast-syntax = { path = "../regast-syntax" }
+regast-core.workspace = true
+regast-syntax.workspace = true
 
 [dev-dependencies]
 fancy-regex.workspace = true

@@ -42,11 +42,11 @@ impl ClassSet {
 
         let mut merged: Vec<(u32, u32)> = Vec::new();
         for (start, end) in raw {
-            if let Some(last) = merged.last_mut()
-                && start <= last.1.saturating_add(1)
-            {
-                last.1 = last.1.max(end);
-                continue;
+            if let Some(last) = merged.last_mut() {
+                if start <= last.1.saturating_add(1) {
+                    last.1 = last.1.max(end);
+                    continue;
+                }
             }
             merged.push((start, end));
         }
