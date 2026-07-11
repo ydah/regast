@@ -124,7 +124,10 @@ proptest! {
     #![proptest_config(ProptestConfig::with_cases(256))]
 
     #[test]
-    fn generated_language_members_parse_soundly(ast in generated_ast(), seed in any::<u64>()) {
+    fn generated_language_members_parse_soundly_and_consistently(
+        ast in generated_ast(),
+        seed in any::<u64>(),
+    ) {
         let pattern = ast.pattern();
         let input = ast.sample(&mut Choices::new(seed));
         let regex = Regast::new(&pattern).unwrap();
@@ -132,6 +135,11 @@ proptest! {
 
         prop_assert_eq!(tree.flatten(), input.as_str());
         prop_assert!(regex.is_match(&input));
+        for backend in [Backend::Antimirov, Backend::TaggedNfa] {
+            let alternate = Regast::builder(&pattern).backend(backend).build().unwrap();
+            let alternate_tree = alternate.parse(&input).unwrap();
+            prop_assert_eq!(alternate_tree.to_json(), tree.to_json());
+        }
         for node in tree.walk() {
             if let PtKind::Repeat { .. } = node.kind {
                 let ast_kind = &tree.pattern().node(node.ast).kind;
