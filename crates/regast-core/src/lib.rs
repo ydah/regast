@@ -1,1 +1,19 @@
-//! Core matching engine for regast.
+//! Derivative-based regular-expression parsing.
+
+mod deriv;
+mod disambig;
+mod inj;
+mod ir;
+mod lower;
+mod matcher;
+mod mkeps;
+mod pool;
+mod simp;
+mod value;
+
+pub use disambig::Disambiguation;
+pub use ir::{IrId, IrKind, Prov};
+pub use lower::Lowering;
+pub use matcher::{Matcher, NoMatch, TraceStep};
+pub use pool::IrPool;
+pub use value::Value;

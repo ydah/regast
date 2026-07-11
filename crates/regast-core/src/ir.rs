@@ -1,0 +1,43 @@
+use regast_syntax::NodeId;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct IrId(pub(crate) u32);
+
+impl IrId {
+    #[must_use]
+    pub const fn index(self) -> u32 {
+        self.0
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct ClassSetId(pub(crate) u32);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum Prov {
+    Ast(NodeId),
+    Synth(NodeId),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum IrKind {
+    Zero,
+    One,
+    Class(ClassSetId, Prov),
+    Alt(IrId, IrId, Prov),
+    Seq(IrId, IrId, Prov),
+    Star(IrId, Prov),
+}
+
+impl IrKind {
+    #[must_use]
+    pub const fn provenance(&self) -> Option<Prov> {
+        match self {
+            Self::Zero | Self::One => None,
+            Self::Class(_, prov)
+            | Self::Alt(_, _, prov)
+            | Self::Seq(_, _, prov)
+            | Self::Star(_, prov) => Some(*prov),
+        }
+    }
+}
