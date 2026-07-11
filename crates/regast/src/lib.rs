@@ -1,6 +1,6 @@
 //! Regular expressions with first-class pattern ASTs and match parse trees.
 
-use std::cell::RefCell;
+use std::sync::Mutex;
 
 pub use regast_core::{
     Disambiguation, NoMatch, ParseTree, ParseTreeWalk, PtKind, PtNode, TraceStep,
@@ -16,7 +16,7 @@ const DEFAULT_SIZE_LIMIT: usize = 100_000;
 
 pub struct Regast {
     ast: Pattern,
-    matcher: RefCell<Matcher>,
+    matcher: Mutex<Matcher>,
 }
 
 impl Regast {
@@ -49,17 +49,26 @@ impl Regast {
     ///
     /// Returns [`NoMatch`] when the entire input does not match.
     pub fn parse(&self, input: &str) -> Result<ParseTree, NoMatch> {
-        self.matcher.borrow_mut().parse(input)
+        self.matcher
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .parse(input)
     }
 
     #[must_use]
     pub fn is_match(&self, input: &str) -> bool {
-        self.matcher.borrow_mut().is_match(input)
+        self.matcher
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .is_match(input)
     }
 
     #[must_use]
     pub fn trace(&self, input: &str) -> Vec<TraceStep> {
-        self.matcher.borrow_mut().trace(input)
+        self.matcher
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .trace(input)
     }
 }
 
@@ -103,7 +112,7 @@ impl Builder {
         let matcher = Matcher::new(ast.clone(), self.disambiguation, self.size_limit);
         Ok(Regast {
             ast,
-            matcher: RefCell::new(matcher),
+            matcher: Mutex::new(matcher),
         })
     }
 }
@@ -119,5 +128,11 @@ mod tests {
         assert!(regex.is_match("aba"));
         let tree = regex.parse("aba").unwrap();
         assert_eq!(tree.group_by_name_all("letter").len(), 3);
+    }
+
+    #[test]
+    fn compiled_pattern_is_send_and_sync() {
+        const fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<Regast>();
     }
 }

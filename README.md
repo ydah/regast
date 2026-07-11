@@ -6,7 +6,7 @@ supports literals, Unicode scalar-value character classes, alternation, concaten
 and non-capturing groups, and greedy or lazy repetitions.
 
 ```rust
-use regast::{PtKind, Regast};
+use regast::Regast;
 
 let regex = Regast::new("(a|b)*c")?;
 let tree = regex.parse("abac")?;
@@ -27,4 +27,3 @@ regast trace 'a+b' aaab
 
 Backreferences, lookaround, and anchors are deliberately outside the current regular-language
 scope. `parse` always matches the entire input.
-
