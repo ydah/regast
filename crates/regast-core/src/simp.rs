@@ -8,6 +8,7 @@ pub enum Rect {
     Id,
     Alt(RectId, RectId),
     Seq(RectId, RectId),
+    Star(RectId),
     IntoLeft(RectId),
     IntoRight(RectId),
     SeqPrepend(Value, RectId),
@@ -34,6 +35,17 @@ impl Rect {
                     Box::new(pool.rect(*right).apply(pool, *second)),
                 )
             }
+            Self::Star(rect) => {
+                let Value::Stars(values) = value else {
+                    unreachable!("Star rectification requires repetition value")
+                };
+                Value::Stars(
+                    values
+                        .into_iter()
+                        .map(|value| pool.rect(*rect).apply(pool, value))
+                        .collect(),
+                )
+            }
             Self::IntoLeft(rect) => Value::Left(Box::new(pool.rect(*rect).apply(pool, value))),
             Self::IntoRight(rect) => Value::Right(Box::new(pool.rect(*rect).apply(pool, value))),
             Self::SeqPrepend(prefix, rect) => Value::Seq(
@@ -57,9 +69,8 @@ pub fn simp(pool: &mut IrPool, root: IrId) -> (IrId, RectId) {
             if rect.0 == 0 {
                 (result, RectId(0))
             } else {
-                // A star's element rectification is applied lazily to every element.
-                // v0.1 simplification never rewrites a non-nullable atom under Star.
-                (result, RectId(0))
+                let star_rect = pool.add_rect(Rect::Star(rect));
+                (result, star_rect)
             }
         }
         IrKind::Alt(left, right, prov) => simplify_alt(pool, left, right, prov),

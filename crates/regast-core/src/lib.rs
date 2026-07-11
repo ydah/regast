@@ -15,7 +15,7 @@ mod value;
 pub use disambig::Disambiguation;
 pub use ir::{IrId, IrKind, Prov};
 pub use lower::Lowering;
-pub use matcher::{Matcher, NoMatch, TraceStep};
+pub use matcher::{MatchError, Matcher, NoMatch, TraceStep};
 pub use pool::IrPool;
 pub use tree::{ParseTree, ParseTreeWalk, PtKind, PtNode};
 pub use value::Value;

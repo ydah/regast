@@ -30,6 +30,32 @@ impl fmt::Display for NoMatch {
 impl std::error::Error for NoMatch {}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub enum MatchError {
+    NoMatch(NoMatch),
+    SizeLimitExceeded { limit: usize, states: usize },
+}
+
+impl fmt::Display for MatchError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::NoMatch(error) => error.fmt(formatter),
+            Self::SizeLimitExceeded { limit, states } => write!(
+                formatter,
+                "derivative state limit exceeded: {states} states (limit {limit})"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for MatchError {}
+
+impl From<NoMatch> for MatchError {
+    fn from(error: NoMatch) -> Self {
+        Self::NoMatch(error)
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TraceStep {
     pub char_index: usize,
     pub c: char,
@@ -84,9 +110,9 @@ impl Matcher {
     ///
     /// # Errors
     ///
-    /// Returns [`NoMatch`] at the first dead derivative or when the final derivative is not
-    /// nullable.
-    pub fn parse_value(&mut self, input: &str) -> Result<Value, NoMatch> {
+    /// Returns [`MatchError::NoMatch`] at the first dead derivative or when the final derivative
+    /// is not nullable, and [`MatchError::SizeLimitExceeded`] on resource exhaustion.
+    pub fn parse_value(&mut self, input: &str) -> Result<Value, MatchError> {
         let mut trace = Vec::with_capacity(input.chars().count());
         let mut root = self.lowering.root;
         for (index, c) in input.chars().enumerate() {
@@ -98,12 +124,13 @@ impl Matcher {
                 return Err(NoMatch {
                     char_index: index,
                     at_end: false,
-                });
+                }
+                .into());
             }
             if self.pool.len() > self.size_limit {
-                return Err(NoMatch {
-                    char_index: index,
-                    at_end: false,
+                return Err(MatchError::SizeLimitExceeded {
+                    limit: self.size_limit,
+                    states: self.pool.len(),
                 });
             }
         }
@@ -111,7 +138,8 @@ impl Matcher {
             return Err(NoMatch {
                 char_index: input.chars().count(),
                 at_end: true,
-            });
+            }
+            .into());
         }
         let mut value = mkeps(&mut self.pool, root);
         for (previous, c, rect) in trace.into_iter().rev() {
@@ -127,8 +155,9 @@ impl Matcher {
     ///
     /// # Errors
     ///
-    /// Returns [`NoMatch`] if the entire input is not in the pattern's language.
-    pub fn parse(&mut self, input: &str) -> Result<ParseTree, NoMatch> {
+    /// Returns [`MatchError::NoMatch`] if the entire input is not in the pattern's language, and
+    /// [`MatchError::SizeLimitExceeded`] on resource exhaustion.
+    pub fn parse(&mut self, input: &str) -> Result<ParseTree, MatchError> {
         let value = self.parse_value(input)?;
         Ok(ParseTree::build(
             Arc::clone(&self.pattern),
@@ -140,16 +169,31 @@ impl Matcher {
         ))
     }
 
-    pub fn is_match(&mut self, input: &str) -> bool {
+    /// Check an entire input without discarding resource-limit failures.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MatchError::SizeLimitExceeded`] if the derivative-state limit is exceeded.
+    pub fn try_is_match(&mut self, input: &str) -> Result<bool, MatchError> {
         let mut root = self.lowering.root;
         for c in input.chars() {
             let derivative = deriv(&mut self.pool, root, c);
             root = simp(&mut self.pool, derivative).0;
             if matches!(self.pool.kind(root), IrKind::Zero) {
-                return false;
+                return Ok(false);
+            }
+            if self.pool.len() > self.size_limit {
+                return Err(MatchError::SizeLimitExceeded {
+                    limit: self.size_limit,
+                    states: self.pool.len(),
+                });
             }
         }
-        self.pool.nullable(root)
+        Ok(self.pool.nullable(root))
+    }
+
+    pub fn is_match(&mut self, input: &str) -> bool {
+        self.try_is_match(input).unwrap_or(false)
     }
 
     pub fn trace(&mut self, input: &str) -> Vec<TraceStep> {
@@ -202,6 +246,24 @@ mod tests {
     fn rejects_non_matches() {
         assert!(!matcher("a+b").is_match("abx"));
         assert!(matcher("a+b").is_match("aaab"));
+    }
+
+    #[test]
+    fn rectifies_simplified_star_elements() {
+        for (pattern, input) in [("(()a)*", "aa"), ("((?:)a)*", "aaa")] {
+            let value = matcher(pattern).parse_value(input).unwrap();
+            assert_eq!(value.flatten(), input);
+        }
+    }
+
+    #[test]
+    fn reports_size_limit_separately_from_non_match() {
+        let mut matcher =
+            Matcher::new(Pattern::parse("(a|b)*c").unwrap(), Disambiguation::Posix, 2);
+        assert!(matches!(
+            matcher.parse_value("abc"),
+            Err(MatchError::SizeLimitExceeded { limit: 2, .. })
+        ));
     }
 
     #[test]

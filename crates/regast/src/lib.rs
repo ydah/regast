@@ -3,7 +3,7 @@
 use std::sync::Mutex;
 
 pub use regast_core::{
-    Disambiguation, NoMatch, ParseTree, ParseTreeWalk, PtKind, PtNode, TraceStep,
+    Disambiguation, MatchError, NoMatch, ParseTree, ParseTreeWalk, PtKind, PtNode, TraceStep,
 };
 pub use regast_syntax::{
     AstKind, ClassItem, ClassRange, ClassSet, Cursor, Flow, GroupInfo, GroupKind, JsonShape,
@@ -47,8 +47,9 @@ impl Regast {
     ///
     /// # Errors
     ///
-    /// Returns [`NoMatch`] when the entire input does not match.
-    pub fn parse(&self, input: &str) -> Result<ParseTree, NoMatch> {
+    /// Returns [`MatchError::NoMatch`] when the entire input does not match, and
+    /// [`MatchError::SizeLimitExceeded`] on resource exhaustion.
+    pub fn parse(&self, input: &str) -> Result<ParseTree, MatchError> {
         self.matcher
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -61,6 +62,19 @@ impl Regast {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .is_match(input)
+    }
+
+    /// Check an entire input while preserving resource-limit failures.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MatchError::SizeLimitExceeded`] if the configured derivative-state limit is
+    /// exceeded.
+    pub fn try_is_match(&self, input: &str) -> Result<bool, MatchError> {
+        self.matcher
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .try_is_match(input)
     }
 
     #[must_use]
