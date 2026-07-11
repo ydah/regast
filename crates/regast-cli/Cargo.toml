@@ -1,0 +1,20 @@
+[package]
+name = "regast-cli"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Command-line interface for regast"
+
+[[bin]]
+name = "regast"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+regast = { path = "../regast" }
+serde_json.workspace = true
+
+[lints]
+workspace = true
+

@@ -1,0 +1,20 @@
+[package]
+name = "regast-core"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+description = "Derivative-based parse-tree engine for regast"
+
+[dependencies]
+regast-syntax = { path = "../regast-syntax" }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
+
+[lints]
+workspace = true
+
