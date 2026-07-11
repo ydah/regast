@@ -1,0 +1,10 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc f031816f006289da31ff904309657d8cede445e87d20502af9cb251f2e32ff78 # shrinks to ast = Alt(Literal('a'), Star(Empty)), seed = 949724763219355147
+cc 6076a37d704d06c49a17d789045c39bf8d91cd455e652882e7cc61647a800037 # shrinks to ast = Plus(Alt(Literal('a'), Alt(Empty, Empty))), seed = 1215410091680274527
+cc d635a39ba5ff0ad92f4eff08508a00c87898a96f96cc135b871065d592776ee7 # shrinks to ast = Seq(Optional(Alt(Empty, Literal('a'))), Plus(Class)), seed = 716915169870134520
+cc 717171b8d374287e33c0c35271c03359717fd6d05722db7b5efd9a69fca4ef90 # shrinks to ast = Seq(Alt(Seq(Class, Literal('b')), Class), Plus(Optional(Class))), seed = 6875746045982885996

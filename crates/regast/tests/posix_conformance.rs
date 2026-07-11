@@ -1,7 +1,7 @@
 //! Whole-match cases converted from Christopher Kuklewicz's BSD-licensed
 //! `regex-posix-unittest-1.1`, plus the Okui–Suzuki ambiguity example.
 
-use regast::{Regast, Span};
+use regast::{Backend, Regast, Span};
 
 struct Case {
     pattern: &'static str,
@@ -172,14 +172,23 @@ fn okui_suzuki_prefers_one_long_iteration() {
 }
 
 fn assert_case(case: &Case) {
-    let tree = Regast::new(case.pattern)
-        .unwrap()
-        .parse(case.input)
-        .unwrap();
     let expected: Vec<_> = case
         .captures
         .iter()
         .map(|span| span.map(|(start, end)| Span::new(start, end)))
         .collect();
-    assert_eq!(tree.captures_compat(), expected, "pattern {}", case.pattern);
+    for backend in [Backend::Derivative, Backend::Antimirov, Backend::TaggedNfa] {
+        let tree = Regast::builder(case.pattern)
+            .backend(backend)
+            .build()
+            .unwrap()
+            .parse(case.input)
+            .unwrap();
+        assert_eq!(
+            tree.captures_compat(),
+            expected,
+            "pattern {}, backend {backend:?}",
+            case.pattern
+        );
+    }
 }

@@ -140,6 +140,16 @@ proptest! {
             let alternate_tree = alternate.parse(&input).unwrap();
             prop_assert_eq!(alternate_tree.to_json(), tree.to_json());
         }
+        let greedy = Regast::builder(&pattern).greedy().build().unwrap();
+        let greedy_tree = greedy.parse(&input).unwrap();
+        for backend in [Backend::Antimirov, Backend::TaggedNfa] {
+            let alternate = Regast::builder(&pattern)
+                .greedy()
+                .backend(backend)
+                .build()
+                .unwrap();
+            prop_assert_eq!(alternate.parse(&input).unwrap().to_json(), greedy_tree.to_json());
+        }
         for node in tree.walk() {
             if let PtKind::Repeat { .. } = node.kind {
                 let ast_kind = &tree.pattern().node(node.ast).kind;
