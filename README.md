@@ -1,5 +1,10 @@
 # regast
 
+[![Crates.io](https://img.shields.io/crates/v/regast.svg)](https://crates.io/crates/regast)
+[![Documentation](https://docs.rs/regast/badge.svg)](https://docs.rs/regast)
+[![CI](https://github.com/ydah/regast/actions/workflows/ci.yml/badge.svg)](https://github.com/ydah/regast/actions/workflows/ci.yml)
+[![License](https://img.shields.io/crates/l/regast.svg)](https://github.com/ydah/regast#license)
+
 `regast` is a regular-expression analysis engine for Rust. It exposes a lossless pattern AST and
 a complete parse tree for each match, including groups, alternation choices, and repetition
 boundaries.
@@ -27,17 +32,17 @@ language model used by the engine.
 
 ## Installation
 
-Until the crates are published on crates.io, add the library from the Git repository:
+Add the library from crates.io:
 
 ```toml
 [dependencies]
-regast = { git = "https://github.com/ydah/regast" }
+regast = "0.1.0"
 ```
 
-Install the command-line application directly from the repository:
+Install the command-line application from crates.io:
 
 ```console
-cargo install --git https://github.com/ydah/regast regast-cli
+cargo install regast-cli
 ```
 
 ## Library usage
