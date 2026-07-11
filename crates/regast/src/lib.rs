@@ -63,7 +63,7 @@ impl Regast {
     ///
     /// # Errors
     ///
-    /// Returns [`MatchError::SizeLimitExceeded`] if the configured derivative-state limit is
+    /// Returns [`MatchError::SizeLimitExceeded`] if the configured matching-state limit is
     /// exceeded.
     pub fn find_parse(&self, input: &str) -> Result<Option<ParseTree>, MatchError> {
         self.matcher
@@ -84,7 +84,7 @@ impl Regast {
     ///
     /// # Errors
     ///
-    /// Returns [`MatchError::SizeLimitExceeded`] if the configured derivative-state limit is
+    /// Returns [`MatchError::SizeLimitExceeded`] if the configured matching-state limit is
     /// exceeded.
     pub fn try_is_match(&self, input: &str) -> Result<bool, MatchError> {
         self.matcher

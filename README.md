@@ -1,6 +1,6 @@
 # regast
 
-`regast` is a derivative-based regular-expression engine that exposes both the lossless pattern
+`regast` is a regular-expression analysis engine that exposes both the lossless pattern
 AST and the complete derivation tree of a match. It currently performs whole-input matching and
 supports literals, Unicode scalar-value character classes, alternation, concatenation, capturing
 and non-capturing groups, and greedy or lazy repetitions.
@@ -32,4 +32,6 @@ matches the entire input, while `find_parse` and `regast find` return the leftmo
 `^` and `$` are evaluated against the boundaries of the full input. Matching and search can use
 the Brzozowski derivative, Antimirov partial-derivative, or provenance-tagged Thompson NFA
 backend. All three preserve the same parse-tree and disambiguation semantics.
+Antimirov and tagged-NFA parsing reconstruct typed values through a bounded IR chart and do not
+fall back to Brzozowski derivatives.
 

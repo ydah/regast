@@ -14,6 +14,10 @@ mod simp;
 mod tagged_nfa;
 mod tree;
 mod value;
+mod value_composite;
+mod value_order;
+mod value_parser;
+mod value_set;
 
 pub use backend::Backend;
 pub use disambig::Disambiguation;

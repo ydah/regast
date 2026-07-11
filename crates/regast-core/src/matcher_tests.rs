@@ -110,6 +110,37 @@ fn reports_size_limit_separately_from_non_match() {
 }
 
 #[test]
+fn alternate_parsers_do_not_invoke_brzozowski_derivatives() {
+    for backend in [Backend::Antimirov, Backend::TaggedNfa] {
+        let mut matcher = Matcher::new_with_backend(
+            Pattern::parse("((a|aa)*)(a?)").unwrap(),
+            Disambiguation::Posix,
+            100_000,
+            backend,
+        );
+        let value = matcher.parse_value("aaa").unwrap();
+        assert_eq!(value.flatten(), "aaa");
+        assert!(matcher.pool.deriv_memo.is_empty(), "backend {backend:?}");
+    }
+}
+
+#[test]
+fn alternate_value_reconstruction_obeys_the_state_limit() {
+    for backend in [Backend::Antimirov, Backend::TaggedNfa] {
+        let mut matcher = Matcher::new_with_backend(
+            Pattern::parse("a*").unwrap(),
+            Disambiguation::Posix,
+            10,
+            backend,
+        );
+        assert!(matches!(
+            matcher.parse_value("aaaa"),
+            Err(MatchError::SizeLimitExceeded { limit: 10, .. })
+        ));
+    }
+}
+
+#[test]
 fn rectification_matches_unsimplified_derivation() {
     for (pattern, input) in [
         ("ab", "ab"),

@@ -12,6 +12,17 @@ pub enum Value {
 
 impl Value {
     #[must_use]
+    pub(crate) fn byte_len(&self) -> usize {
+        match self {
+            Self::Empty => 0,
+            Self::Char(c) => c.len_utf8(),
+            Self::Seq(left, right) => left.byte_len() + right.byte_len(),
+            Self::Left(value) | Self::Right(value) => value.byte_len(),
+            Self::Stars(values) => values.iter().map(Self::byte_len).sum(),
+        }
+    }
+
+    #[must_use]
     pub fn flatten(&self) -> String {
         let mut output = String::new();
         self.flatten_into(&mut output);

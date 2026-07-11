@@ -12,6 +12,7 @@ use crate::{
     simp::simp,
     tagged_nfa::TaggedNfa,
     tree::ParseTree,
+    value_parser::parse_ir_value,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,13 +134,37 @@ impl Matcher {
     ///
     /// # Errors
     ///
-    /// Returns [`MatchError::NoMatch`] at the first dead derivative or when the final derivative
-    /// is not nullable, and [`MatchError::SizeLimitExceeded`] on resource exhaustion.
+    /// Returns [`MatchError::NoMatch`] when the selected backend rejects the input, and
+    /// [`MatchError::SizeLimitExceeded`] on recognition or value-reconstruction exhaustion.
     pub fn parse_value(&mut self, input: &str) -> Result<Value, MatchError> {
         self.parse_value_at(input, 0, input.len())
     }
 
     fn parse_value_at(
+        &mut self,
+        input: &str,
+        base: usize,
+        full_len: usize,
+    ) -> Result<Value, MatchError> {
+        if self.backend == Backend::Derivative && self.disambiguation == Disambiguation::Posix {
+            return self.parse_value_derivative_at(input, base, full_len);
+        }
+        let matched = match self.backend {
+            Backend::Derivative => self.try_is_match_at(input, base, full_len)?,
+            Backend::Antimirov => self.try_is_match_antimirov(input, base, full_len)?,
+            Backend::TaggedNfa => self.try_is_match_tagged_nfa(input, base, full_len)?,
+        };
+        if !matched {
+            return Err(NoMatch {
+                char_index: input.chars().count(),
+                at_end: true,
+            }
+            .into());
+        }
+        self.parse_value_direct_at(input, base, full_len)
+    }
+
+    fn parse_value_derivative_at(
         &mut self,
         input: &str,
         base: usize,
@@ -187,6 +212,40 @@ impl Matcher {
         Ok(value)
     }
 
+    fn parse_value_direct_at(
+        &self,
+        input: &str,
+        base: usize,
+        full_len: usize,
+    ) -> Result<Value, MatchError> {
+        let value = parse_ir_value(
+            &self.pool,
+            self.lowering.root,
+            input,
+            base,
+            full_len,
+            self.disambiguation,
+            self.size_limit,
+        )
+        .map_err(|states| MatchError::SizeLimitExceeded {
+            limit: self.size_limit,
+            states,
+        })?
+        .ok_or_else(|| {
+            MatchError::from(NoMatch {
+                char_index: input.chars().count(),
+                at_end: true,
+            })
+        })?;
+        debug_assert!(
+            value.typed_by(&self.pool, self.lowering.root),
+            "direct value {value:?} is not typed by {:?}",
+            self.pool.kind(self.lowering.root)
+        );
+        debug_assert_eq!(value.flatten(), input);
+        Ok(value)
+    }
+
     /// Parse an entire input and expose the derivation in AST vocabulary.
     ///
     /// # Errors
@@ -194,13 +253,6 @@ impl Matcher {
     /// Returns [`MatchError::NoMatch`] if the entire input is not in the pattern's language, and
     /// [`MatchError::SizeLimitExceeded`] on resource exhaustion.
     pub fn parse(&mut self, input: &str) -> Result<ParseTree, MatchError> {
-        if self.backend != Backend::Derivative && !self.try_is_match(input)? {
-            return Err(NoMatch {
-                char_index: input.chars().count(),
-                at_end: true,
-            }
-            .into());
-        }
         let value = self.parse_value(input)?;
         Ok(ParseTree::build(
             Arc::clone(&self.pattern),
@@ -216,7 +268,7 @@ impl Matcher {
     ///
     /// # Errors
     ///
-    /// Returns [`MatchError::SizeLimitExceeded`] if the derivative-state limit is exceeded.
+    /// Returns [`MatchError::SizeLimitExceeded`] if the matching-state limit is exceeded.
     pub fn find_parse(&mut self, input: &str) -> Result<Option<ParseTree>, MatchError> {
         let mut boundaries: Vec<_> = input.char_indices().map(|(index, _)| index).collect();
         boundaries.push(input.len());
@@ -229,7 +281,15 @@ impl Matcher {
                 if !self.try_is_match_at(matched, start, input.len())? {
                     continue;
                 }
-                let value = self.parse_value_at(matched, start, input.len())?;
+                let value = match (self.backend, self.disambiguation) {
+                    (Backend::Derivative, Disambiguation::Posix) => {
+                        self.parse_value_derivative_at(matched, start, input.len())?
+                    }
+                    (Backend::Derivative, Disambiguation::Greedy)
+                    | (Backend::Antimirov | Backend::TaggedNfa, _) => {
+                        self.parse_value_direct_at(matched, start, input.len())?
+                    }
+                };
                 return Ok(Some(ParseTree::build_at(
                     Arc::clone(&self.pattern),
                     &self.lowering,
@@ -249,7 +309,7 @@ impl Matcher {
     ///
     /// # Errors
     ///
-    /// Returns [`MatchError::SizeLimitExceeded`] if the derivative-state limit is exceeded.
+    /// Returns [`MatchError::SizeLimitExceeded`] if the matching-state limit is exceeded.
     pub fn try_is_match(&mut self, input: &str) -> Result<bool, MatchError> {
         self.try_is_match_at(input, 0, input.len())
     }
