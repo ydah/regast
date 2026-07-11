@@ -26,6 +26,42 @@ struct Parser {
 
 type ParsedClassAtom = (char, bool, Option<(PerlClass, bool)>);
 
+struct Frame {
+    group: Option<GroupFrame>,
+    expression_start: usize,
+    arm_start: usize,
+    arms: Vec<NodeId>,
+    parts: Vec<NodeId>,
+}
+
+struct GroupFrame {
+    start: usize,
+    kind: GroupKind,
+    group_slot: Option<usize>,
+}
+
+impl Frame {
+    const fn root() -> Self {
+        Self {
+            group: None,
+            expression_start: 0,
+            arm_start: 0,
+            arms: Vec::new(),
+            parts: Vec::new(),
+        }
+    }
+
+    const fn group(group: GroupFrame, inner_start: usize) -> Self {
+        Self {
+            group: Some(group),
+            expression_start: inner_start,
+            arm_start: inner_start,
+            arms: Vec::new(),
+            parts: Vec::new(),
+        }
+    }
+}
+
 impl Parser {
     fn new(src: &str) -> Self {
         Self {
@@ -38,11 +74,42 @@ impl Parser {
     }
 
     fn parse(mut self) -> Result<Pattern, ParseError> {
-        let root = self.alternation(None)?;
-        if self.peek() == Some(')') {
-            return Err(self.error(ParseErrorKind::UnbalancedParen, self.pos, self.pos + 1));
+        let mut stack = vec![Frame::root()];
+        while let Some(c) = self.peek() {
+            match c {
+                '(' => {
+                    let group = self.open_group()?;
+                    stack.push(group);
+                }
+                ')' => self.close_group(&mut stack)?,
+                '|' => self.finish_arm(&mut stack),
+                '*' | '+' | '?' => {
+                    return Err(self.error(
+                        ParseErrorKind::DanglingQuantifier,
+                        self.pos,
+                        self.pos + 1,
+                    ));
+                }
+                _ => {
+                    let start = self.pos;
+                    let atom = self.atom()?;
+                    let repeated = self.quantify(atom, start)?;
+                    stack
+                        .last_mut()
+                        .expect("root frame exists")
+                        .parts
+                        .push(repeated);
+                }
+            }
         }
-        debug_assert_eq!(self.pos, self.src.len());
+        if stack.len() != 1 {
+            let start = stack
+                .last()
+                .and_then(|frame| frame.group.as_ref())
+                .map_or(self.pos, |group| group.start);
+            return Err(self.error(ParseErrorKind::UnbalancedParen, start, self.pos));
+        }
+        let root = self.finish_frame(stack.pop().expect("root frame exists"), self.pos);
         Ok(Pattern {
             src: self.src,
             nodes: self.nodes,
@@ -51,41 +118,136 @@ impl Parser {
         })
     }
 
-    fn alternation(&mut self, terminator: Option<char>) -> Result<NodeId, ParseError> {
+    fn open_group(&mut self) -> Result<Frame, ParseError> {
         let start = self.pos;
-        let mut arms = vec![self.concat(terminator)?];
-        while self.peek() == Some('|') {
+        self.bump();
+        let kind = self.group_kind(start)?;
+        let group_slot = if let GroupKind::Capture { index, name } = &kind {
+            let slot = self.groups.len();
+            self.groups.push(GroupInfo {
+                index: *index,
+                name: name.clone(),
+                node: NodeId(u32::MAX),
+            });
+            Some(slot)
+        } else {
+            None
+        };
+        Ok(Frame::group(
+            GroupFrame {
+                start,
+                kind,
+                group_slot,
+            },
+            self.pos,
+        ))
+    }
+
+    fn group_kind(&mut self, start: usize) -> Result<GroupKind, ParseError> {
+        if self.peek() != Some('?') {
+            return Ok(GroupKind::Capture {
+                index: self.next_group_index(),
+                name: None,
+            });
+        }
+        self.bump();
+        match self.bump() {
+            Some(':') => Ok(GroupKind::NonCapture),
+            Some('<') => self.named_group(start),
+            _ => Err(self.error(
+                ParseErrorKind::UnsupportedFeature("lookaround or inline flags"),
+                start,
+                self.pos,
+            )),
+        }
+    }
+
+    fn named_group(&mut self, start: usize) -> Result<GroupKind, ParseError> {
+        let name_start = self.pos;
+        while self.peek().is_some_and(|c| c != '>') {
             self.bump();
-            arms.push(self.concat(terminator)?);
         }
-        if arms.len() == 1 {
-            return Ok(arms[0]);
+        if self.peek() != Some('>') || self.pos == name_start {
+            return Err(self.error(
+                ParseErrorKind::UnsupportedFeature("invalid named group"),
+                start,
+                self.pos,
+            ));
         }
-        Ok(self.add_parent(AstKind::Alt { arms }, Span::new(start, self.pos)))
+        let name: Box<str> = self.src[name_start..self.pos].into();
+        self.bump();
+        if !self.names.insert(name.clone()) {
+            return Err(self.error(
+                ParseErrorKind::DuplicateGroupName(name),
+                name_start,
+                self.pos - 1,
+            ));
+        }
+        Ok(GroupKind::Capture {
+            index: self.next_group_index(),
+            name: Some(name),
+        })
     }
 
-    fn concat(&mut self, terminator: Option<char>) -> Result<NodeId, ParseError> {
-        let start = self.pos;
-        let mut parts = Vec::new();
-        while let Some(c) = self.peek() {
-            if Some(c) == terminator || c == '|' {
-                break;
-            }
-            if matches!(c, '*' | '+' | '?') {
-                return Err(self.error(ParseErrorKind::DanglingQuantifier, self.pos, self.pos + 1));
-            }
-            parts.push(self.repeat()?);
+    fn next_group_index(&self) -> u32 {
+        u32::try_from(self.groups.len()).expect("group arena exceeds u32") + 1
+    }
+
+    fn close_group(&mut self, stack: &mut Vec<Frame>) -> Result<(), ParseError> {
+        if stack.len() == 1 {
+            return Err(self.error(ParseErrorKind::UnbalancedParen, self.pos, self.pos + 1));
         }
+        let end = self.pos;
+        self.bump();
+        let frame = stack.pop().expect("non-root frame exists");
+        let group = frame.group.as_ref().expect("group frame");
+        let start = group.start;
+        let kind = group.kind.clone();
+        let group_slot = group.group_slot;
+        let inner = self.finish_frame(frame, end);
+        let node = self.add_parent(AstKind::Group { kind, inner }, Span::new(start, self.pos));
+        if let Some(slot) = group_slot {
+            self.groups[slot].node = node;
+        }
+        let repeated = self.quantify(node, start)?;
+        stack
+            .last_mut()
+            .expect("parent frame exists")
+            .parts
+            .push(repeated);
+        Ok(())
+    }
+
+    fn finish_arm(&mut self, stack: &mut [Frame]) {
+        let frame = stack.last_mut().expect("root frame exists");
+        let parts = std::mem::take(&mut frame.parts);
+        let arm = self.finish_concat(parts, frame.arm_start, self.pos);
+        frame.arms.push(arm);
+        self.bump();
+        frame.arm_start = self.pos;
+    }
+
+    fn finish_frame(&mut self, mut frame: Frame, end: usize) -> NodeId {
+        let last = self.finish_concat(frame.parts, frame.arm_start, end);
+        if frame.arms.is_empty() {
+            return last;
+        }
+        frame.arms.push(last);
+        self.add_parent(
+            AstKind::Alt { arms: frame.arms },
+            Span::new(frame.expression_start, end),
+        )
+    }
+
+    fn finish_concat(&mut self, parts: Vec<NodeId>, start: usize, end: usize) -> NodeId {
         match parts.len() {
-            0 => Ok(self.add(AstKind::Empty, Span::new(start, start))),
-            1 => Ok(parts[0]),
-            _ => Ok(self.add_parent(AstKind::Concat { parts }, Span::new(start, self.pos))),
+            0 => self.add(AstKind::Empty, Span::new(start, start)),
+            1 => parts[0],
+            _ => self.add_parent(AstKind::Concat { parts }, Span::new(start, end)),
         }
     }
 
-    fn repeat(&mut self) -> Result<NodeId, ParseError> {
-        let start = self.pos;
-        let inner = self.atom()?;
+    fn quantify(&mut self, inner: NodeId, start: usize) -> Result<NodeId, ParseError> {
         let kind = match self.peek() {
             Some('?') => {
                 self.bump();
@@ -178,7 +340,6 @@ impl Parser {
             return Ok(self.add(AstKind::Empty, Span::new(start, start)));
         };
         match c {
-            '(' => self.group(start),
             '[' => self.class(start),
             '.' => Ok(self.add(AstKind::Dot, Span::new(start, self.pos))),
             '\\' => self.escaped_atom(start),
@@ -187,7 +348,7 @@ impl Parser {
                 start,
                 self.pos,
             )),
-            ')' => Err(self.error(ParseErrorKind::UnbalancedParen, start, self.pos)),
+            '(' | ')' | '|' => unreachable!("structural tokens are handled by parse loop"),
             literal => Ok(self.add(
                 AstKind::Literal {
                     c: literal,
@@ -196,76 +357,6 @@ impl Parser {
                 Span::new(start, self.pos),
             )),
         }
-    }
-
-    fn group(&mut self, start: usize) -> Result<NodeId, ParseError> {
-        let kind = if self.peek() == Some('?') {
-            self.bump();
-            match self.bump() {
-                Some(':') => GroupKind::NonCapture,
-                Some('<') => {
-                    let name_start = self.pos;
-                    while self.peek().is_some_and(|c| c != '>') {
-                        self.bump();
-                    }
-                    if self.peek() != Some('>') || self.pos == name_start {
-                        return Err(self.error(
-                            ParseErrorKind::UnsupportedFeature("invalid named group"),
-                            start,
-                            self.pos,
-                        ));
-                    }
-                    let name: Box<str> = self.src[name_start..self.pos].into();
-                    self.bump();
-                    if !self.names.insert(name.clone()) {
-                        return Err(self.error(
-                            ParseErrorKind::DuplicateGroupName(name),
-                            name_start,
-                            self.pos - 1,
-                        ));
-                    }
-                    GroupKind::Capture {
-                        index: u32::try_from(self.groups.len()).expect("group arena exceeds u32")
-                            + 1,
-                        name: Some(name),
-                    }
-                }
-                _ => {
-                    return Err(self.error(
-                        ParseErrorKind::UnsupportedFeature("lookaround or inline flags"),
-                        start,
-                        self.pos,
-                    ));
-                }
-            }
-        } else {
-            GroupKind::Capture {
-                index: u32::try_from(self.groups.len()).expect("group arena exceeds u32") + 1,
-                name: None,
-            }
-        };
-
-        let capture = match &kind {
-            GroupKind::Capture { index, name } => Some((*index, name.clone())),
-            GroupKind::NonCapture => None,
-        };
-        if let Some((index, name)) = &capture {
-            self.groups.push(GroupInfo {
-                index: *index,
-                name: name.clone(),
-                node: NodeId(u32::MAX),
-            });
-        }
-        let inner = self.alternation(Some(')'))?;
-        if self.peek() != Some(')') {
-            return Err(self.error(ParseErrorKind::UnbalancedParen, start, self.pos));
-        }
-        self.bump();
-        let node = self.add_parent(AstKind::Group { kind, inner }, Span::new(start, self.pos));
-        if let Some((index, _)) = capture {
-            self.groups[index as usize - 1].node = node;
-        }
-        Ok(node)
     }
 
     fn escaped_atom(&mut self, start: usize) -> Result<NodeId, ParseError> {
@@ -513,5 +604,15 @@ mod tests {
     fn raw_brace_is_a_literal_when_not_a_count() {
         let pattern = parse("a{x}").unwrap();
         assert_eq!(pattern.root().text(), "a{x}");
+    }
+
+    #[test]
+    fn parses_deep_groups_without_call_stack_growth() {
+        let depth = 20_000;
+        let source = format!("{}a{}", "(".repeat(depth), ")".repeat(depth));
+        let pattern = parse(&source).unwrap();
+        assert_eq!(pattern.groups().len(), depth);
+        assert_eq!(pattern.root().walk().count(), depth + 1);
+        assert_eq!(pattern.root().text(), source);
     }
 }
