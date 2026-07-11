@@ -1,0 +1,16 @@
+# Rust build and tooling output
+/target/
+**/*.rs.bk
+*.profraw
+
+# Local environment files
+.env
+.env.*
+!.env.example
+
+# Editors and operating systems
+.DS_Store
+.idea/
+.vscode/
+*.sw?
+*~
