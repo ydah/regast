@@ -26,7 +26,7 @@ pub enum IrKind {
     Class(ClassSetId, Prov),
     Alt(IrId, IrId, Prov),
     Seq(IrId, IrId, Prov),
-    Star(IrId, Prov),
+    Star(IrId, Prov, bool),
 }
 
 impl IrKind {
@@ -37,7 +37,7 @@ impl IrKind {
             Self::Class(_, prov)
             | Self::Alt(_, _, prov)
             | Self::Seq(_, _, prov)
-            | Self::Star(_, prov) => Some(*prov),
+            | Self::Star(_, prov, _) => Some(*prov),
         }
     }
 }

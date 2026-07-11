@@ -24,12 +24,16 @@ pub fn deriv(pool: &mut IrPool, root: IrId, c: char) -> IrId {
             let sequence = pool.seq(left_deriv, right, prov);
             if pool.nullable(left) {
                 let right_deriv = deriv(pool, right, c);
-                pool.alt(sequence, right_deriv, prov)
+                if matches!(pool.kind(left), IrKind::Star(_, _, false)) {
+                    pool.alt(right_deriv, sequence, prov)
+                } else {
+                    pool.alt(sequence, right_deriv, prov)
+                }
             } else {
                 sequence
             }
         }
-        IrKind::Star(inner, prov) => {
+        IrKind::Star(inner, prov, _) => {
             let derivative = deriv(pool, inner, c);
             pool.seq(derivative, root, prov)
         }
@@ -52,7 +56,7 @@ mod tests {
         let atom = pool.class(set_id, Prov::Synth(regast_syntax::NodeId(0)));
         assert_eq!(deriv(&mut pool, atom, 'a'), pool.one());
         assert_eq!(deriv(&mut pool, atom, 'b'), pool.zero());
-        let star = pool.star(atom, Prov::Synth(regast_syntax::NodeId(0)));
+        let star = pool.star(atom, Prov::Synth(regast_syntax::NodeId(0)), true);
         let derivative = deriv(&mut pool, star, 'a');
         assert!(matches!(pool.kind(derivative), IrKind::Seq(_, id, _) if *id == star));
     }

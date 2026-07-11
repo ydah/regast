@@ -1,10 +1,10 @@
-use std::fmt;
+use std::{fmt, sync::Arc};
 
 use regast_syntax::Pattern;
 
 use crate::{
     Disambiguation, IrKind, IrPool, Lowering, Value, deriv::deriv, inj::inj, lower::lower,
-    mkeps::mkeps, simp::simp,
+    mkeps::mkeps, simp::simp, tree::ParseTree,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -39,7 +39,7 @@ pub struct TraceStep {
 
 #[derive(Clone, Debug)]
 pub struct Matcher {
-    pattern: Pattern,
+    pattern: Arc<Pattern>,
     pool: IrPool,
     lowering: Lowering,
     disambiguation: Disambiguation,
@@ -50,9 +50,9 @@ impl Matcher {
     #[must_use]
     pub fn new(pattern: Pattern, disambiguation: Disambiguation, size_limit: usize) -> Self {
         let mut pool = IrPool::new();
-        let lowering = lower(&pattern, &mut pool);
+        let lowering = lower(&pattern, &mut pool, disambiguation);
         Self {
-            pattern,
+            pattern: Arc::new(pattern),
             pool,
             lowering,
             disambiguation,
@@ -123,6 +123,23 @@ impl Matcher {
         Ok(value)
     }
 
+    /// Parse an entire input and expose the derivation in AST vocabulary.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`NoMatch`] if the entire input is not in the pattern's language.
+    pub fn parse(&mut self, input: &str) -> Result<ParseTree, NoMatch> {
+        let value = self.parse_value(input)?;
+        Ok(ParseTree::build(
+            Arc::clone(&self.pattern),
+            &self.lowering,
+            &self.pool,
+            value,
+            input,
+            self.disambiguation,
+        ))
+    }
+
     pub fn is_match(&mut self, input: &str) -> bool {
         let mut root = self.lowering.root;
         for c in input.chars() {
@@ -185,5 +202,30 @@ mod tests {
     fn rejects_non_matches() {
         assert!(!matcher("a+b").is_match("abx"));
         assert!(matcher("a+b").is_match("aaab"));
+    }
+
+    #[test]
+    fn rectification_matches_unsimplified_derivation() {
+        for (pattern, input) in [
+            ("ab", "ab"),
+            ("a|b", "b"),
+            ("(a|b)*c", "abac"),
+            ("a{1,3}b", "aaab"),
+        ] {
+            let simplified = matcher(pattern).parse_value(input).unwrap();
+            let mut raw = matcher(pattern);
+            let mut root = raw.lowering.root;
+            let mut trace = Vec::new();
+            for c in input.chars() {
+                trace.push((root, c));
+                root = deriv(&mut raw.pool, root, c);
+            }
+            assert!(raw.pool.nullable(root));
+            let mut value = mkeps(&mut raw.pool, root);
+            for (previous, c) in trace.into_iter().rev() {
+                value = inj(&mut raw.pool, previous, c, value);
+            }
+            assert_eq!(simplified, value, "pattern {pattern}");
+        }
     }
 }

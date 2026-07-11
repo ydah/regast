@@ -10,6 +10,9 @@ description = "Regular expressions with first-class syntax and parse trees"
 regast-core = { path = "../regast-core" }
 regast-syntax = { path = "../regast-syntax" }
 
+[dev-dependencies]
+proptest.workspace = true
+regex.workspace = true
+
 [lints]
 workspace = true
-

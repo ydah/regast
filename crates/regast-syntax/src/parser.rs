@@ -5,6 +5,8 @@ use crate::{
     ParseErrorKind, Pattern, PerlClass, RepKind, Span,
 };
 
+const MAX_REPEAT: u32 = 1_000;
+
 /// Parse a regular-expression pattern.
 ///
 /// # Errors
@@ -151,7 +153,7 @@ impl Parser {
             ));
         }
         self.bump();
-        if max.is_some_and(|max| min > max) {
+        if min > MAX_REPEAT || max.is_some_and(|max| min > max || max > MAX_REPEAT) {
             return Err(self.error(ParseErrorKind::InvalidCounted, start, self.pos));
         }
         Ok(Some(RepKind::Range {
@@ -473,5 +475,43 @@ mod tests {
             parse(r"(a)\1").unwrap_err().kind,
             ParseErrorKind::UnsupportedFeature("backreferences")
         ));
+    }
+
+    #[test]
+    fn reports_each_structural_error() {
+        assert!(matches!(
+            parse("a**").unwrap_err().kind,
+            ParseErrorKind::DanglingQuantifier
+        ));
+        assert!(matches!(
+            parse("[z-a]").unwrap_err().kind,
+            ParseErrorKind::InvalidRange { .. }
+        ));
+        assert!(matches!(
+            parse("[abc").unwrap_err().kind,
+            ParseErrorKind::UnclosedClass
+        ));
+        assert!(matches!(
+            parse("a{3,1}").unwrap_err().kind,
+            ParseErrorKind::InvalidCounted
+        ));
+        assert!(matches!(
+            parse("a{1001}").unwrap_err().kind,
+            ParseErrorKind::InvalidCounted
+        ));
+        assert!(matches!(
+            parse("(?<x>a)(?<x>b)").unwrap_err().kind,
+            ParseErrorKind::DuplicateGroupName(_)
+        ));
+        assert!(matches!(
+            parse("(abc").unwrap_err().kind,
+            ParseErrorKind::UnbalancedParen
+        ));
+    }
+
+    #[test]
+    fn raw_brace_is_a_literal_when_not_a_count() {
+        let pattern = parse("a{x}").unwrap();
+        assert_eq!(pattern.root().text(), "a{x}");
     }
 }

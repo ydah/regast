@@ -83,8 +83,8 @@ impl IrPool {
         self.intern(IrKind::Seq(left, right, prov))
     }
 
-    pub fn star(&mut self, inner: IrId, prov: Prov) -> IrId {
-        self.intern(IrKind::Star(inner, prov))
+    pub fn star(&mut self, inner: IrId, prov: Prov, greedy: bool) -> IrId {
+        self.intern(IrKind::Star(inner, prov, greedy))
     }
 
     pub(crate) fn intern(&mut self, kind: IrKind) -> IrId {
@@ -183,7 +183,11 @@ impl IrPool {
             IrKind::Seq(left, right, _) => {
                 format!("({}·{})", self.display(*left), self.display(*right))
             }
-            IrKind::Star(inner, _) => format!("({})*", self.display(*inner)),
+            IrKind::Star(inner, _, greedy) => format!(
+                "({})*{}",
+                self.display(*inner),
+                if *greedy { "" } else { "?" }
+            ),
         }
     }
 }

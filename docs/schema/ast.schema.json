@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ydah/regast/docs/schema/ast.schema.json",
+  "title": "regast pattern AST",
+  "type": "object",
+  "required": ["schema_version", "pattern", "shape"],
+  "properties": {
+    "schema_version": { "const": 1 },
+    "pattern": { "type": "string" },
+    "shape": { "enum": ["tree", "arena"] },
+    "root": {},
+    "nodes": { "type": "array" }
+  },
+  "additionalProperties": true
+}
+

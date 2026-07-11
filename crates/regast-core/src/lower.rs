@@ -1,6 +1,6 @@
 use regast_syntax::{AstKind, ClassSet, NodeId, NodeMap, Pattern, RepKind};
 
-use crate::{IrId, IrPool, Prov};
+use crate::{Disambiguation, IrId, IrPool, Prov};
 
 const MAX_REPEAT: u32 = 1_000;
 
@@ -17,7 +17,7 @@ impl Lowering {
     }
 }
 
-pub fn lower(pattern: &Pattern, pool: &mut IrPool) -> Lowering {
+pub fn lower(pattern: &Pattern, pool: &mut IrPool, disambiguation: Disambiguation) -> Lowering {
     let mut origins: NodeMap<Vec<IrId>> = NodeMap::new(pattern);
     for cursor in pattern.root().walk().collect::<Vec<_>>().into_iter().rev() {
         let node = cursor.id();
@@ -45,7 +45,8 @@ pub fn lower(pattern: &Pattern, pool: &mut IrPool) -> Lowering {
                 greedy,
             } => {
                 let inner = origins.get(*inner).expect("inner lowered")[0];
-                lower_repeat(pool, inner, *kind, *greedy, node)
+                let greedy = disambiguation == Disambiguation::Posix || *greedy;
+                lower_repeat(pool, inner, *kind, greedy, node)
             }
         };
         origins.insert(node, vec![root]);
@@ -96,9 +97,9 @@ fn lower_repeat(pool: &mut IrPool, inner: IrId, kind: RepKind, greedy: bool, nod
     let prov = Prov::Ast(node);
     match kind {
         RepKind::ZeroOrOne => optional(pool, inner, greedy, node),
-        RepKind::ZeroOrMore => pool.star(inner, prov),
+        RepKind::ZeroOrMore => pool.star(inner, prov, greedy),
         RepKind::OneOrMore => {
-            let star = pool.star(inner, Prov::Synth(node));
+            let star = pool.star(inner, Prov::Synth(node), greedy);
             pool.seq(inner, star, prov)
         }
         RepKind::Range { min, max } => {
@@ -121,7 +122,7 @@ fn lower_range(
     node: NodeId,
 ) -> IrId {
     let mut suffix = match max {
-        None => pool.star(inner, Prov::Synth(node)),
+        None => pool.star(inner, Prov::Synth(node), greedy),
         Some(max) => {
             let mut optional_suffix = pool.one();
             for _ in 0..max - min {
@@ -164,7 +165,7 @@ mod tests {
         for pattern in ["a?", "a*", "a+", "a{2}", "a{1,3}", "a{2,}", "a??"] {
             let pattern = Pattern::parse(pattern).unwrap();
             let mut pool = IrPool::new();
-            let lowered = lower(&pattern, &mut pool);
+            let lowered = lower(&pattern, &mut pool, Disambiguation::Posix);
             assert!(lowered.root.index() < u32::try_from(pool.len()).unwrap());
         }
     }

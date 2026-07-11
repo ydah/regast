@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/ydah/regast/docs/schema/parsetree.schema.json",
+  "title": "regast match parse tree",
+  "allOf": [
+    { "$ref": "#/$defs/node" },
+    {
+      "type": "object",
+      "required": ["schema_version", "input"],
+      "properties": {
+        "schema_version": { "const": 1 },
+        "input": { "type": "string" }
+      }
+    }
+  ],
+  "$defs": {
+    "node": {
+      "type": "object",
+      "required": ["kind", "ast", "span"],
+      "properties": {
+        "kind": {
+          "enum": [
+            "empty",
+            "char",
+            "class_char",
+            "concat",
+            "alt_taken",
+            "repeat",
+            "group",
+            "opt_taken"
+          ]
+        },
+        "ast": { "type": "integer", "minimum": 0 },
+        "span": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "integer", "minimum": 0 },
+            { "type": "integer", "minimum": 0 }
+          ],
+          "minItems": 2,
+          "maxItems": 2
+        },
+        "children": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/node" }
+        }
+      },
+      "additionalProperties": true
+    }
+  }
+}
+

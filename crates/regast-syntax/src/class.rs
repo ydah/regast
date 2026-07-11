@@ -1,3 +1,9 @@
+use std::sync::OnceLock;
+
+use regex_syntax::{
+    Parser,
+    hir::{Class, HirKind},
+};
 use serde::{Deserialize, Serialize};
 
 const MAX_SCALAR: u32 = 0x10_FFFF;
@@ -163,35 +169,30 @@ pub enum PerlClass {
 impl PerlClass {
     #[must_use]
     pub fn set(self) -> ClassSet {
-        match self {
-            Self::Digit => ClassSet::from_ranges([ClassRange {
-                start: '0',
-                end: '9',
-            }]),
-            Self::Word => ClassSet::from_ranges([
-                ClassRange {
-                    start: '0',
-                    end: '9',
-                },
-                ClassRange {
-                    start: 'A',
-                    end: 'Z',
-                },
-                ClassRange {
-                    start: '_',
-                    end: '_',
-                },
-                ClassRange {
-                    start: 'a',
-                    end: 'z',
-                },
-            ]),
-            Self::Space => [' ', '\t', '\n', '\r', '\u{000B}', '\u{000C}']
-                .into_iter()
-                .map(ClassSet::singleton)
-                .fold(ClassSet::empty(), |set, item| set.union(&item)),
-        }
+        static DIGIT: OnceLock<ClassSet> = OnceLock::new();
+        static WORD: OnceLock<ClassSet> = OnceLock::new();
+        static SPACE: OnceLock<ClassSet> = OnceLock::new();
+
+        let (cell, source) = match self {
+            Self::Digit => (&DIGIT, r"\d"),
+            Self::Word => (&WORD, r"\w"),
+            Self::Space => (&SPACE, r"\s"),
+        };
+        cell.get_or_init(|| unicode_perl_class(source)).clone()
     }
+}
+
+fn unicode_perl_class(source: &str) -> ClassSet {
+    let hir = Parser::new()
+        .parse(source)
+        .expect("built-in Perl class syntax is valid");
+    let HirKind::Class(Class::Unicode(class)) = hir.kind() else {
+        unreachable!("built-in Perl class lowers to a Unicode class")
+    };
+    ClassSet::from_ranges(class.iter().map(|range| ClassRange {
+        start: range.start(),
+        end: range.end(),
+    }))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -220,5 +221,12 @@ mod tests {
         assert!(letters.union(&middle).contains('z'));
         assert!(!letters.negate().contains('a'));
         assert!(letters.negate().contains('A'));
+    }
+
+    #[test]
+    fn perl_classes_use_unicode_semantics() {
+        assert!(PerlClass::Word.set().contains('é'));
+        assert!(PerlClass::Digit.set().contains('٣'));
+        assert!(PerlClass::Space.set().contains('\u{2003}'));
     }
 }

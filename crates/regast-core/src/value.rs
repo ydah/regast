@@ -45,7 +45,7 @@ impl Value {
             }
             (Self::Left(value), IrKind::Alt(left, _, _)) => value.typed_by(pool, *left),
             (Self::Right(value), IrKind::Alt(_, right, _)) => value.typed_by(pool, *right),
-            (Self::Stars(values), IrKind::Star(inner, _)) => {
+            (Self::Stars(values), IrKind::Star(inner, _, _)) => {
                 values.iter().all(|value| value.typed_by(pool, *inner))
             }
             _ => false,

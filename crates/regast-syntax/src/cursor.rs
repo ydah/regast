@@ -69,8 +69,10 @@ impl<'p> Cursor<'p> {
     }
 
     #[must_use]
-    pub const fn ancestors(self) -> Ancestors<'p> {
-        Ancestors { next: Some(self) }
+    pub fn ancestors(self) -> Ancestors<'p> {
+        Ancestors {
+            next: self.parent(),
+        }
     }
 
     #[must_use]

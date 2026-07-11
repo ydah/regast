@@ -51,9 +51,9 @@ impl Rect {
 pub fn simp(pool: &mut IrPool, root: IrId) -> (IrId, RectId) {
     match pool.kind(root).clone() {
         IrKind::Zero | IrKind::One | IrKind::Class(..) => (root, RectId(0)),
-        IrKind::Star(inner, prov) => {
+        IrKind::Star(inner, prov, greedy) => {
             let (simple, rect) = simp(pool, inner);
-            let result = pool.star(simple, prov);
+            let result = pool.star(simple, prov, greedy);
             if rect.0 == 0 {
                 (result, RectId(0))
             } else {

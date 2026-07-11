@@ -16,5 +16,6 @@ pub use cursor::{Ancestors, Children, Cursor, Walk};
 pub use error::{ParseError, ParseErrorKind};
 pub use node_map::NodeMap;
 pub use parser::parse;
+pub use print::JsonShape;
 pub use span::{NodeId, Span};
 pub use visit::{Flow, Visitor, visit};
