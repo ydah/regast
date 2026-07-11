@@ -16,6 +16,7 @@ repository = "https://github.com/ydah/regast"
 
 [workspace.dependencies]
 clap = { version = "4.5", features = ["derive"] }
+fancy-regex = "0.18"
 proptest = "1.7"
 regex = "1.11"
 regex-syntax = "0.8"

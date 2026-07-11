@@ -27,3 +27,4 @@ regast trace 'a+b' aaab
 
 Backreferences, lookaround, and anchors are deliberately outside the current regular-language
 scope. `parse` always matches the entire input.
+
