@@ -62,7 +62,7 @@ impl Rect {
 
 pub fn simp(pool: &mut IrPool, root: IrId) -> (IrId, RectId) {
     match pool.kind(root).clone() {
-        IrKind::Zero | IrKind::One | IrKind::Class(..) => (root, RectId(0)),
+        IrKind::Zero | IrKind::One | IrKind::Anchor(..) | IrKind::Class(..) => (root, RectId(0)),
         IrKind::Star(inner, prov, greedy) => {
             let (simple, rect) = simp(pool, inner);
             let result = pool.star(simple, prov, greedy);
@@ -92,6 +92,10 @@ fn simplify_alt(
         return (simple_right, rect);
     }
     if simple_right == pool.zero() {
+        let rect = pool.add_rect(Rect::IntoLeft(left_rect));
+        return (simple_left, rect);
+    }
+    if simple_left == simple_right {
         let rect = pool.add_rect(Rect::IntoLeft(left_rect));
         return (simple_left, rect);
     }

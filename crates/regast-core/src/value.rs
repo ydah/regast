@@ -38,7 +38,7 @@ impl Value {
     #[must_use]
     pub fn typed_by(&self, pool: &IrPool, root: IrId) -> bool {
         match (self, pool.kind(root)) {
-            (Self::Empty, IrKind::One) => true,
+            (Self::Empty, IrKind::One | IrKind::Anchor(..)) => true,
             (Self::Char(c), IrKind::Class(set, _)) => pool.get_class_set(*set).contains(*c),
             (Self::Seq(left_value, right_value), IrKind::Seq(left, right, _)) => {
                 left_value.typed_by(pool, *left) && right_value.typed_by(pool, *right)

@@ -33,3 +33,23 @@ fn check_uses_status_one_for_a_non_match() {
     let failure = regast().args(["check", "a+", "bbb"]).status().unwrap();
     assert_eq!(failure.code(), Some(1));
 }
+
+#[test]
+fn find_supports_anchors_and_antimirov_backend() {
+    let output = regast()
+        .args([
+            "find",
+            "ab+$",
+            "zabbb",
+            "--backend",
+            "antimirov",
+            "--format",
+            "json",
+        ])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let stdout = String::from_utf8(output.stdout).unwrap();
+    assert!(stdout.contains("\"match_span\": ["));
+    assert!(stdout.contains("\"input\": \"zabbb\""));
+}

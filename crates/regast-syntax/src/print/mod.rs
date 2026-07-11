@@ -12,6 +12,7 @@ pub enum JsonShape {
 pub(super) fn kind_name(kind: &crate::AstKind) -> &'static str {
     match kind {
         crate::AstKind::Empty => "empty",
+        crate::AstKind::Anchor { .. } => "anchor",
         crate::AstKind::Literal { .. } => "literal",
         crate::AstKind::Dot => "dot",
         crate::AstKind::Class { .. } => "class",

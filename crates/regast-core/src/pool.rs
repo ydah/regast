@@ -1,6 +1,6 @@
 use std::collections::HashMap;
 
-use regast_syntax::ClassSet;
+use regast_syntax::{AnchorKind, ClassSet};
 
 use crate::{IrId, IrKind, Prov, ir::ClassSetId, simp::Rect};
 
@@ -11,7 +11,7 @@ pub struct IrPool {
     class_sets: Vec<ClassSet>,
     class_dedup: HashMap<ClassSet, ClassSetId>,
     nullable: Vec<Option<bool>>,
-    pub(crate) deriv_memo: HashMap<(IrId, char), IrId>,
+    pub(crate) deriv_memo: HashMap<(IrId, char, bool, bool), IrId>,
     pub(crate) rects: Vec<Rect>,
 }
 
@@ -75,6 +75,10 @@ impl IrPool {
         self.intern(IrKind::Class(set, prov))
     }
 
+    pub fn anchor(&mut self, kind: AnchorKind, prov: Prov) -> IrId {
+        self.intern(IrKind::Anchor(kind, prov))
+    }
+
     pub fn alt(&mut self, left: IrId, right: IrId, prov: Prov, ordered: bool) -> IrId {
         self.intern(IrKind::Alt(left, right, prov, ordered))
     }
@@ -134,12 +138,16 @@ impl IrPool {
                         stack.push((*right, false));
                         stack.push((*left, false));
                     }
-                    IrKind::Zero | IrKind::One | IrKind::Class(..) | IrKind::Star(..) => {}
+                    IrKind::Zero
+                    | IrKind::One
+                    | IrKind::Anchor(..)
+                    | IrKind::Class(..)
+                    | IrKind::Star(..) => {}
                 }
                 continue;
             }
             let value = match self.kind(id) {
-                IrKind::Zero | IrKind::Class(..) => false,
+                IrKind::Zero | IrKind::Anchor(..) | IrKind::Class(..) => false,
                 IrKind::One | IrKind::Star(..) => true,
                 IrKind::Alt(left, right, _, _) => {
                     self.nullable[left.0 as usize].expect("left computed")
@@ -167,7 +175,7 @@ impl IrPool {
                 }
             }
             IrKind::Seq(left, right, _) => self.prefers_empty(left) && self.prefers_empty(right),
-            IrKind::Zero | IrKind::Class(..) | IrKind::Alt(..) => false,
+            IrKind::Zero | IrKind::Anchor(..) | IrKind::Class(..) | IrKind::Alt(..) => false,
         }
     }
 
@@ -192,6 +200,7 @@ impl IrPool {
         match self.kind(root) {
             IrKind::Zero => "0".into(),
             IrKind::One => "1".into(),
+            IrKind::Anchor(kind, _) => format!("{kind:?}"),
             IrKind::Class(..) => "class".into(),
             IrKind::Alt(left, right, _, _) => {
                 format!("({}+{})", self.display(*left), self.display(*right))

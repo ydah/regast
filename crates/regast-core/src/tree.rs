@@ -1,6 +1,6 @@
 use std::{fmt::Write, sync::Arc};
 
-use regast_syntax::{AstKind, GroupKind, NodeId, Pattern, RepKind, Span};
+use regast_syntax::{AnchorKind, AstKind, GroupKind, NodeId, Pattern, RepKind, Span};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value as JsonValue, json};
 
@@ -10,6 +10,9 @@ use crate::{Disambiguation, IrId, IrKind, IrPool, Lowering, Value};
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum PtKind {
     Empty,
+    Anchor {
+        anchor: AnchorKind,
+    },
     Char {
         c: char,
     },
@@ -43,6 +46,7 @@ pub struct PtNode {
 #[derive(Clone, Debug)]
 pub struct ParseTree {
     input: Arc<str>,
+    match_span: Span,
     pattern: Arc<Pattern>,
     root: PtNode,
 }
@@ -56,18 +60,42 @@ impl ParseTree {
         input: &str,
         disambiguation: Disambiguation,
     ) -> Self {
+        Self::build_at(
+            pattern,
+            lowering,
+            pool,
+            value,
+            input,
+            input,
+            0,
+            disambiguation,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn build_at(
+        pattern: Arc<Pattern>,
+        lowering: &Lowering,
+        pool: &IrPool,
+        value: Value,
+        matched: &str,
+        full_input: &str,
+        base: usize,
+        disambiguation: Disambiguation,
+    ) -> Self {
         let mut builder = TreeBuilder {
             pattern: &pattern,
             lowering,
             pool,
-            input,
+            input: full_input,
             disambiguation,
-            offset: 0,
+            offset: base,
         };
         let root = builder.build(pattern.root_id(), lowering.root, value);
-        debug_assert_eq!(builder.offset, input.len());
+        debug_assert_eq!(builder.offset, base + matched.len());
         Self {
-            input: Arc::from(input),
+            input: Arc::from(full_input),
+            match_span: Span::new(base, base + matched.len()),
             pattern,
             root,
         }
@@ -75,7 +103,12 @@ impl ParseTree {
 
     #[must_use]
     pub fn flatten(&self) -> &str {
-        &self.input
+        &self.input[self.match_span.start as usize..self.match_span.end as usize]
+    }
+
+    #[must_use]
+    pub const fn match_span(&self) -> Span {
+        self.match_span
     }
 
     #[must_use]
@@ -138,6 +171,10 @@ impl ParseTree {
         let object = root.as_object_mut().expect("node JSON is an object");
         object.insert("schema_version".into(), json!(1));
         object.insert("input".into(), json!(self.input));
+        object.insert(
+            "match_span".into(),
+            json!([self.match_span.start, self.match_span.end]),
+        );
         root
     }
 
@@ -216,6 +253,10 @@ impl TreeBuilder<'_> {
         let start = self.offset;
         let (kind, children) = match &self.pattern.node(ast).kind {
             AstKind::Empty => (PtKind::Empty, Vec::new()),
+            AstKind::Anchor { kind } => {
+                debug_assert!(matches!(value, Value::Empty));
+                (PtKind::Anchor { anchor: *kind }, Vec::new())
+            }
             AstKind::Literal { .. } => self.character(&value, false),
             AstKind::Dot | AstKind::Class { .. } => self.character(&value, true),
             AstKind::Group { kind, inner } => self.group(kind, *inner, value),
@@ -430,7 +471,7 @@ fn optional_value(value: Value, greedy: bool) -> Option<Value> {
 fn flatten_children(kind: &PtKind, children: &[PtNode]) -> String {
     match kind {
         PtKind::Char { c } | PtKind::ClassChar { c } => c.to_string(),
-        PtKind::Empty => String::new(),
+        PtKind::Empty | PtKind::Anchor { .. } => String::new(),
         PtKind::Concat
         | PtKind::AltTaken { .. }
         | PtKind::Repeat { .. }
@@ -473,6 +514,7 @@ fn node_sexpr(node: &PtNode) -> String {
 fn kind_name(kind: &PtKind) -> &'static str {
     match kind {
         PtKind::Empty => "empty",
+        PtKind::Anchor { .. } => "anchor",
         PtKind::Char { .. } => "char",
         PtKind::ClassChar { .. } => "class_char",
         PtKind::Concat => "concat",

@@ -3,8 +3,14 @@ use std::{fmt, sync::Arc};
 use regast_syntax::Pattern;
 
 use crate::{
-    Disambiguation, IrKind, IrPool, Lowering, Value, deriv::deriv, inj::inj, lower::lower,
-    mkeps::mkeps, simp::simp, tree::ParseTree,
+    Backend, Disambiguation, IrKind, IrPool, Lowering, Value,
+    antimirov::partial_derivative_at,
+    deriv::{deriv_at, nullable_at},
+    inj::inj_at,
+    lower::lower,
+    mkeps::mkeps_at,
+    simp::simp,
+    tree::ParseTree,
 };
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -70,11 +76,22 @@ pub struct Matcher {
     lowering: Lowering,
     disambiguation: Disambiguation,
     size_limit: usize,
+    backend: Backend,
 }
 
 impl Matcher {
     #[must_use]
     pub fn new(pattern: Pattern, disambiguation: Disambiguation, size_limit: usize) -> Self {
+        Self::new_with_backend(pattern, disambiguation, size_limit, Backend::Derivative)
+    }
+
+    #[must_use]
+    pub fn new_with_backend(
+        pattern: Pattern,
+        disambiguation: Disambiguation,
+        size_limit: usize,
+        backend: Backend,
+    ) -> Self {
         let mut pool = IrPool::new();
         let lowering = lower(&pattern, &mut pool, disambiguation);
         Self {
@@ -83,6 +100,7 @@ impl Matcher {
             lowering,
             disambiguation,
             size_limit,
+            backend,
         }
     }
 
@@ -113,12 +131,22 @@ impl Matcher {
     /// Returns [`MatchError::NoMatch`] at the first dead derivative or when the final derivative
     /// is not nullable, and [`MatchError::SizeLimitExceeded`] on resource exhaustion.
     pub fn parse_value(&mut self, input: &str) -> Result<Value, MatchError> {
+        self.parse_value_at(input, 0, input.len())
+    }
+
+    fn parse_value_at(
+        &mut self,
+        input: &str,
+        base: usize,
+        full_len: usize,
+    ) -> Result<Value, MatchError> {
         let mut trace = Vec::with_capacity(input.chars().count());
         let mut root = self.lowering.root;
-        for (index, c) in input.chars().enumerate() {
-            let derivative = deriv(&mut self.pool, root, c);
+        for (index, (byte_offset, c)) in input.char_indices().enumerate() {
+            let position = base + byte_offset;
+            let derivative = deriv_at(&mut self.pool, root, c, position, full_len);
             let (simple, rect) = simp(&mut self.pool, derivative);
-            trace.push((root, c, rect));
+            trace.push((root, c, rect, position));
             root = simple;
             if root == self.pool.zero() {
                 return Err(NoMatch {
@@ -134,17 +162,20 @@ impl Matcher {
                 });
             }
         }
-        if !self.pool.nullable(root) {
+        let final_position = base + input.len();
+        let (final_root, final_rect) = simp(&mut self.pool, root);
+        if !nullable_at(&mut self.pool, final_root, final_position, full_len) {
             return Err(NoMatch {
                 char_index: input.chars().count(),
                 at_end: true,
             }
             .into());
         }
-        let mut value = mkeps(&mut self.pool, root);
-        for (previous, c, rect) in trace.into_iter().rev() {
+        let final_value = mkeps_at(&mut self.pool, final_root, final_position, full_len);
+        let mut value = self.pool.rect(final_rect).apply(&self.pool, final_value);
+        for (previous, c, rect, position) in trace.into_iter().rev() {
             value = self.pool.rect(rect).apply(&self.pool, value);
-            value = inj(&mut self.pool, previous, c, value);
+            value = inj_at(&mut self.pool, previous, c, value, position, full_len);
         }
         debug_assert!(value.typed_by(&self.pool, self.lowering.root));
         debug_assert_eq!(value.flatten(), input);
@@ -169,15 +200,60 @@ impl Matcher {
         ))
     }
 
+    /// Find and parse the leftmost-longest matching substring.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MatchError::SizeLimitExceeded`] if the derivative-state limit is exceeded.
+    pub fn find_parse(&mut self, input: &str) -> Result<Option<ParseTree>, MatchError> {
+        let mut boundaries: Vec<_> = input.char_indices().map(|(index, _)| index).collect();
+        boundaries.push(input.len());
+        for &start in &boundaries {
+            for &end in boundaries.iter().rev() {
+                if end < start {
+                    break;
+                }
+                let matched = &input[start..end];
+                if !self.try_is_match_at(matched, start, input.len())? {
+                    continue;
+                }
+                let value = self.parse_value_at(matched, start, input.len())?;
+                return Ok(Some(ParseTree::build_at(
+                    Arc::clone(&self.pattern),
+                    &self.lowering,
+                    &self.pool,
+                    value,
+                    matched,
+                    input,
+                    start,
+                    self.disambiguation,
+                )));
+            }
+        }
+        Ok(None)
+    }
+
     /// Check an entire input without discarding resource-limit failures.
     ///
     /// # Errors
     ///
     /// Returns [`MatchError::SizeLimitExceeded`] if the derivative-state limit is exceeded.
     pub fn try_is_match(&mut self, input: &str) -> Result<bool, MatchError> {
+        self.try_is_match_at(input, 0, input.len())
+    }
+
+    fn try_is_match_at(
+        &mut self,
+        input: &str,
+        base: usize,
+        full_len: usize,
+    ) -> Result<bool, MatchError> {
+        if self.backend == Backend::Antimirov {
+            return self.try_is_match_antimirov(input, base, full_len);
+        }
         let mut root = self.lowering.root;
-        for c in input.chars() {
-            let derivative = deriv(&mut self.pool, root, c);
+        for (byte_offset, c) in input.char_indices() {
+            let derivative = deriv_at(&mut self.pool, root, c, base + byte_offset, full_len);
             root = simp(&mut self.pool, derivative).0;
             if matches!(self.pool.kind(root), IrKind::Zero) {
                 return Ok(false);
@@ -189,7 +265,55 @@ impl Matcher {
                 });
             }
         }
-        Ok(self.pool.nullable(root))
+        let final_root = simp(&mut self.pool, root).0;
+        Ok(nullable_at(
+            &mut self.pool,
+            final_root,
+            base + input.len(),
+            full_len,
+        ))
+    }
+
+    fn try_is_match_antimirov(
+        &mut self,
+        input: &str,
+        base: usize,
+        full_len: usize,
+    ) -> Result<bool, MatchError> {
+        let mut states = vec![self.lowering.root];
+        for (byte_offset, c) in input.char_indices() {
+            let mut next = Vec::new();
+            for state in states {
+                next.extend(partial_derivative_at(
+                    &mut self.pool,
+                    state,
+                    c,
+                    base + byte_offset,
+                    full_len,
+                ));
+            }
+            next.sort_unstable_by_key(|state| state.index());
+            next.dedup();
+            if next.is_empty() {
+                return Ok(false);
+            }
+            states = next;
+            self.check_size_limit()?;
+        }
+        let position = base + input.len();
+        Ok(states
+            .into_iter()
+            .any(|state| nullable_at(&mut self.pool, state, position, full_len)))
+    }
+
+    fn check_size_limit(&self) -> Result<(), MatchError> {
+        if self.pool.len() <= self.size_limit {
+            return Ok(());
+        }
+        Err(MatchError::SizeLimitExceeded {
+            limit: self.size_limit,
+            states: self.pool.len(),
+        })
     }
 
     pub fn is_match(&mut self, input: &str) -> bool {
@@ -199,9 +323,9 @@ impl Matcher {
     pub fn trace(&mut self, input: &str) -> Vec<TraceStep> {
         let mut result = Vec::new();
         let mut root = self.lowering.root;
-        for (index, c) in input.chars().enumerate() {
+        for (index, (byte_offset, c)) in input.char_indices().enumerate() {
             let before = self.pool.display(root);
-            let derivative = deriv(&mut self.pool, root, c);
+            let derivative = deriv_at(&mut self.pool, root, c, byte_offset, input.len());
             root = simp(&mut self.pool, derivative).0;
             result.push(TraceStep {
                 char_index: index,

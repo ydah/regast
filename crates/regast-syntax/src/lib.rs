@@ -10,7 +10,7 @@ pub mod print;
 mod span;
 mod visit;
 
-pub use ast::{AstKind, GroupInfo, GroupKind, Node, Pattern, RepKind};
+pub use ast::{AnchorKind, AstKind, GroupInfo, GroupKind, Node, Pattern, RepKind};
 pub use class::{ClassItem, ClassRange, ClassSet, PerlClass};
 pub use cursor::{Ancestors, Children, Cursor, Walk};
 pub use error::{ParseError, ParseErrorKind};

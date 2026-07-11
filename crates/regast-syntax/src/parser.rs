@@ -343,10 +343,17 @@ impl Parser {
             '[' => self.class(start),
             '.' => Ok(self.add(AstKind::Dot, Span::new(start, self.pos))),
             '\\' => self.escaped_atom(start),
-            '^' | '$' => Err(self.error(
-                ParseErrorKind::UnsupportedFeature("anchors"),
-                start,
-                self.pos,
+            '^' => Ok(self.add(
+                AstKind::Anchor {
+                    kind: crate::AnchorKind::Start,
+                },
+                Span::new(start, self.pos),
+            )),
+            '$' => Ok(self.add(
+                AstKind::Anchor {
+                    kind: crate::AnchorKind::End,
+                },
+                Span::new(start, self.pos),
             )),
             '(' | ')' | '|' => unreachable!("structural tokens are handled by parse loop"),
             literal => Ok(self.add(

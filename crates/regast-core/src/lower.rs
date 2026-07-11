@@ -24,6 +24,7 @@ pub fn lower(pattern: &Pattern, pool: &mut IrPool, disambiguation: Disambiguatio
         let prov = Prov::Ast(node);
         let root = match cursor.kind() {
             AstKind::Empty => pool.one(),
+            AstKind::Anchor { kind } => pool.anchor(*kind, prov),
             AstKind::Literal { c, .. } => {
                 let set = pool.class_set(ClassSet::singleton(*c));
                 pool.class(set, prov)

@@ -6,10 +6,19 @@
     { "$ref": "#/$defs/node" },
     {
       "type": "object",
-      "required": ["schema_version", "input"],
+      "required": ["schema_version", "input", "match_span"],
       "properties": {
         "schema_version": { "const": 1 },
-        "input": { "type": "string" }
+        "input": { "type": "string" },
+        "match_span": {
+          "type": "array",
+          "prefixItems": [
+            { "type": "integer", "minimum": 0 },
+            { "type": "integer", "minimum": 0 }
+          ],
+          "minItems": 2,
+          "maxItems": 2
+        }
       }
     }
   ],
@@ -21,6 +30,7 @@
         "kind": {
           "enum": [
             "empty",
+            "anchor",
             "char",
             "class_char",
             "concat",
@@ -49,4 +59,3 @@
     }
   }
 }
-

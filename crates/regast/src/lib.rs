@@ -3,11 +3,13 @@
 use std::sync::Mutex;
 
 pub use regast_core::{
-    Disambiguation, MatchError, NoMatch, ParseTree, ParseTreeWalk, PtKind, PtNode, TraceStep,
+    Backend, Disambiguation, MatchError, NoMatch, ParseTree, ParseTreeWalk, PtKind, PtNode,
+    TraceStep,
 };
 pub use regast_syntax::{
-    AstKind, ClassItem, ClassRange, ClassSet, Cursor, Flow, GroupInfo, GroupKind, JsonShape,
-    NodeId, NodeMap, ParseError, ParseErrorKind, Pattern, PerlClass, RepKind, Span, Visitor, visit,
+    AnchorKind, AstKind, ClassItem, ClassRange, ClassSet, Cursor, Flow, GroupInfo, GroupKind,
+    JsonShape, NodeId, NodeMap, ParseError, ParseErrorKind, Pattern, PerlClass, RepKind, Span,
+    Visitor, visit,
 };
 
 use regast_core::Matcher;
@@ -35,6 +37,7 @@ impl Regast {
             pattern: pattern.to_owned(),
             disambiguation: Disambiguation::Posix,
             size_limit: DEFAULT_SIZE_LIMIT,
+            backend: Backend::Derivative,
         }
     }
 
@@ -54,6 +57,19 @@ impl Regast {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .parse(input)
+    }
+
+    /// Find and parse the leftmost-longest matching substring.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`MatchError::SizeLimitExceeded`] if the configured derivative-state limit is
+    /// exceeded.
+    pub fn find_parse(&self, input: &str) -> Result<Option<ParseTree>, MatchError> {
+        self.matcher
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .find_parse(input)
     }
 
     #[must_use]
@@ -91,6 +107,7 @@ pub struct Builder {
     pattern: String,
     disambiguation: Disambiguation,
     size_limit: usize,
+    backend: Backend,
 }
 
 impl Builder {
@@ -116,6 +133,12 @@ impl Builder {
         self
     }
 
+    #[must_use]
+    pub const fn backend(mut self, backend: Backend) -> Self {
+        self.backend = backend;
+        self
+    }
+
     /// Compile the configured pattern.
     ///
     /// # Errors
@@ -123,7 +146,12 @@ impl Builder {
     /// Returns [`ParseError`] when the pattern is malformed or unsupported.
     pub fn build(self) -> Result<Regast, ParseError> {
         let ast = Pattern::parse(&self.pattern)?;
-        let matcher = Matcher::new(ast.clone(), self.disambiguation, self.size_limit);
+        let matcher = Matcher::new_with_backend(
+            ast.clone(),
+            self.disambiguation,
+            self.size_limit,
+            self.backend,
+        );
         Ok(Regast {
             ast,
             matcher: Mutex::new(matcher),

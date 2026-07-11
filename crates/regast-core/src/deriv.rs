@@ -1,12 +1,18 @@
 use crate::{IrId, IrKind, IrPool};
 
+#[cfg(test)]
 pub fn deriv(pool: &mut IrPool, root: IrId, c: char) -> IrId {
-    if let Some(id) = pool.deriv_memo.get(&(root, c)) {
+    deriv_at(pool, root, c, 1, 2)
+}
+
+pub fn deriv_at(pool: &mut IrPool, root: IrId, c: char, position: usize, input_len: usize) -> IrId {
+    let key = (root, c, position == 0, position == input_len);
+    if let Some(id) = pool.deriv_memo.get(&key) {
         return *id;
     }
     let kind = pool.kind(root).clone();
     let result = match kind {
-        IrKind::Zero | IrKind::One => pool.zero(),
+        IrKind::Zero | IrKind::One | IrKind::Anchor(..) => pool.zero(),
         IrKind::Class(set, _) => {
             if pool.get_class_set(set).contains(c) {
                 pool.one()
@@ -15,15 +21,15 @@ pub fn deriv(pool: &mut IrPool, root: IrId, c: char) -> IrId {
             }
         }
         IrKind::Alt(left, right, prov, ordered) => {
-            let left = deriv(pool, left, c);
-            let right = deriv(pool, right, c);
+            let left = deriv_at(pool, left, c, position, input_len);
+            let right = deriv_at(pool, right, c, position, input_len);
             pool.alt(left, right, prov, ordered)
         }
         IrKind::Seq(left, right, prov) => {
-            let left_deriv = deriv(pool, left, c);
+            let left_deriv = deriv_at(pool, left, c, position, input_len);
             let sequence = pool.seq(left_deriv, right, prov);
-            if pool.nullable(left) {
-                let right_deriv = deriv(pool, right, c);
+            if nullable_at(pool, left, position, input_len) {
+                let right_deriv = deriv_at(pool, right, c, position, input_len);
                 if pool.prefers_empty(left) {
                     pool.alt(right_deriv, sequence, prov, false)
                 } else {
@@ -34,12 +40,29 @@ pub fn deriv(pool: &mut IrPool, root: IrId, c: char) -> IrId {
             }
         }
         IrKind::Star(inner, prov, _) => {
-            let derivative = deriv(pool, inner, c);
+            let derivative = deriv_at(pool, inner, c, position, input_len);
             pool.seq(derivative, root, prov)
         }
     };
-    pool.deriv_memo.insert((root, c), result);
+    pool.deriv_memo.insert(key, result);
     result
+}
+
+pub fn nullable_at(pool: &mut IrPool, root: IrId, position: usize, input_len: usize) -> bool {
+    match pool.kind(root).clone() {
+        IrKind::Zero | IrKind::Class(..) => false,
+        IrKind::One | IrKind::Star(..) => true,
+        IrKind::Anchor(regast_syntax::AnchorKind::Start, _) => position == 0,
+        IrKind::Anchor(regast_syntax::AnchorKind::End, _) => position == input_len,
+        IrKind::Alt(left, right, _, _) => {
+            nullable_at(pool, left, position, input_len)
+                || nullable_at(pool, right, position, input_len)
+        }
+        IrKind::Seq(left, right, _) => {
+            nullable_at(pool, left, position, input_len)
+                && nullable_at(pool, right, position, input_len)
+        }
+    }
 }
 
 #[cfg(test)]

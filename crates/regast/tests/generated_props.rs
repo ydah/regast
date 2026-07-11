@@ -1,5 +1,5 @@
 use proptest::prelude::*;
-use regast::{PtKind, Regast};
+use regast::{Backend, PtKind, Regast};
 use regex::Regex;
 
 #[derive(Clone, Debug)]
@@ -155,7 +155,10 @@ proptest! {
         let pattern = ast.pattern();
         let input: String = chars.into_iter().collect();
         let regast = Regast::new(&pattern).unwrap();
+        let antimirov = Regast::builder(&pattern).backend(Backend::Antimirov).build().unwrap();
         let reference = Regex::new(&format!(r"\A(?:{pattern})\z")).unwrap();
-        prop_assert_eq!(regast.is_match(&input), reference.is_match(&input));
+        let expected = reference.is_match(&input);
+        prop_assert_eq!(regast.is_match(&input), expected);
+        prop_assert_eq!(antimirov.is_match(&input), expected);
     }
 }

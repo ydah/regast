@@ -15,6 +15,9 @@ pub struct Node {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AstKind {
     Empty,
+    Anchor {
+        kind: AnchorKind,
+    },
     Literal {
         c: char,
         escaped: bool,
@@ -49,9 +52,20 @@ impl AstKind {
             Self::Group { inner, .. } | Self::Repeat { inner, .. } => std::slice::from_ref(inner),
             Self::Alt { arms } => arms,
             Self::Concat { parts } => parts,
-            Self::Empty | Self::Literal { .. } | Self::Dot | Self::Class { .. } => &[],
+            Self::Empty
+            | Self::Anchor { .. }
+            | Self::Literal { .. }
+            | Self::Dot
+            | Self::Class { .. } => &[],
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AnchorKind {
+    Start,
+    End,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]

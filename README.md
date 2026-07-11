@@ -21,10 +21,13 @@ The CLI prints each public representation:
 ```console
 regast ast '(a|b)*c' --format json --shape tree
 regast parse '(a|b)*c' abac --format sexpr --posix
+regast find '^a|ab+$' zabbb --backend antimirov
 regast check 'a+' aaa
 regast trace 'a+b' aaab
 ```
 
-Backreferences, lookaround, and anchors are deliberately outside the current regular-language
-scope. `parse` always matches the entire input.
+Backreferences and lookaround are deliberately outside the regular-language scope. `parse`
+matches the entire input, while `find_parse` and `regast find` return the leftmost-longest match.
+`^` and `$` are evaluated against the boundaries of the full input. Boolean matching can use
+either the derivative or Antimirov partial-derivative backend.
 

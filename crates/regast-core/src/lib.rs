@@ -1,5 +1,7 @@
 //! Derivative-based regular-expression parsing.
 
+mod antimirov;
+mod backend;
 mod deriv;
 mod disambig;
 mod inj;
@@ -12,6 +14,7 @@ mod simp;
 mod tree;
 mod value;
 
+pub use backend::Backend;
 pub use disambig::Disambiguation;
 pub use ir::{IrId, IrKind, Prov};
 pub use lower::Lowering;

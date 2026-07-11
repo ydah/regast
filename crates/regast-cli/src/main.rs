@@ -1,7 +1,7 @@
 use std::process::ExitCode;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use regast::{Disambiguation, JsonShape, Regast};
+use regast::{Backend, Disambiguation, JsonShape, Regast};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -34,9 +34,27 @@ enum Command {
         posix: bool,
         #[arg(long)]
         greedy: bool,
+        #[arg(long, value_enum, default_value_t = BackendArg::Derivative)]
+        backend: BackendArg,
+    },
+    /// Find the leftmost-longest match and print its derivation tree.
+    Find {
+        pattern: String,
+        input: String,
+        #[arg(long, value_enum, default_value_t = Format::Json)]
+        format: Format,
+        #[arg(long)]
+        greedy: bool,
+        #[arg(long, value_enum, default_value_t = BackendArg::Derivative)]
+        backend: BackendArg,
     },
     /// Check an entire input, reporting the result by exit status.
-    Check { pattern: String, input: String },
+    Check {
+        pattern: String,
+        input: String,
+        #[arg(long, value_enum, default_value_t = BackendArg::Derivative)]
+        backend: BackendArg,
+    },
     /// Dump the forward derivative trace.
     Trace { pattern: String, input: String },
 }
@@ -54,6 +72,22 @@ enum Shape {
     #[default]
     Tree,
     Arena,
+}
+
+#[derive(Clone, Copy, Debug, Default, ValueEnum)]
+enum BackendArg {
+    #[default]
+    Derivative,
+    Antimirov,
+}
+
+impl From<BackendArg> for Backend {
+    fn from(value: BackendArg) -> Self {
+        match value {
+            BackendArg::Derivative => Self::Derivative,
+            BackendArg::Antimirov => Self::Antimirov,
+        }
+    }
 }
 
 fn main() -> ExitCode {
@@ -91,6 +125,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             format,
             posix: _,
             greedy,
+            backend,
         } => {
             let disambiguation = if greedy {
                 Disambiguation::Greedy
@@ -99,6 +134,7 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             };
             let regex = Regast::builder(&pattern)
                 .disambiguation(disambiguation)
+                .backend(backend.into())
                 .build()?;
             let tree = regex.parse(&input)?;
             let output = match format {
@@ -109,13 +145,43 @@ fn run(cli: Cli) -> Result<ExitCode, Box<dyn std::error::Error>> {
             println!("{output}");
             Ok(ExitCode::SUCCESS)
         }
-        Command::Check { pattern, input } => {
-            let regex = Regast::new(&pattern)?;
+        Command::Check {
+            pattern,
+            input,
+            backend,
+        } => {
+            let regex = Regast::builder(&pattern).backend(backend.into()).build()?;
             Ok(if regex.is_match(&input) {
                 ExitCode::SUCCESS
             } else {
                 ExitCode::from(1)
             })
+        }
+        Command::Find {
+            pattern,
+            input,
+            format,
+            greedy,
+            backend,
+        } => {
+            let regex = Regast::builder(&pattern)
+                .disambiguation(if greedy {
+                    Disambiguation::Greedy
+                } else {
+                    Disambiguation::Posix
+                })
+                .backend(backend.into())
+                .build()?;
+            let Some(tree) = regex.find_parse(&input)? else {
+                return Ok(ExitCode::from(1));
+            };
+            let output = match format {
+                Format::Json => serde_json::to_string_pretty(&tree.to_json())?,
+                Format::Sexpr => tree.to_sexpr(),
+                Format::Dot => tree.to_dot(),
+            };
+            println!("{output}");
+            Ok(ExitCode::SUCCESS)
         }
         Command::Trace { pattern, input } => {
             let regex = Regast::new(&pattern)?;

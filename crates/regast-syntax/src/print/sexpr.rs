@@ -59,6 +59,7 @@ impl Visitor for SExpr {
 fn node_head(node: Cursor<'_>) -> String {
     match node.kind() {
         AstKind::Empty => "empty".into(),
+        AstKind::Anchor { kind } => format!("anchor {kind:?}"),
         AstKind::Literal { c, .. } => format!("literal {c:?}"),
         AstKind::Dot => "dot".into(),
         AstKind::Class { .. } => format!("class {:?}", node.text()),

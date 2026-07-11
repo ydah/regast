@@ -1,6 +1,7 @@
 use proptest::prelude::*;
 
 use super::*;
+use crate::{deriv::deriv, inj::inj, mkeps::mkeps};
 
 fn matcher(pattern: &str) -> Matcher {
     Matcher::new(
@@ -82,6 +83,16 @@ fn rejects_non_matches() {
 }
 
 #[test]
+fn resolves_start_and_end_anchors_against_the_whole_input() {
+    assert!(matcher("^a$").is_match("a"));
+    assert!(!matcher("^a$").is_match("aa"));
+    assert!(matcher("^$").is_match(""));
+    let tree = matcher("^(a)$").parse("a").unwrap();
+    assert_eq!(tree.flatten(), "a");
+    assert_eq!(tree.group_all(1)[0].span, regast_syntax::Span::new(0, 1));
+}
+
+#[test]
 fn rectifies_simplified_star_elements() {
     for (pattern, input) in [("(()a)*", "aa"), ("((?:)a)*", "aaa")] {
         let value = matcher(pattern).parse_value(input).unwrap();
@@ -110,6 +121,15 @@ fn rectification_matches_unsimplified_derivation() {
         let raw = parse_without_simplification(pattern, input);
         assert_eq!(simplified, raw, "pattern {pattern}");
     }
+}
+
+#[test]
+fn duplicate_alternatives_rectify_into_the_left_branch() {
+    let tree = matcher("a|a").parse("a").unwrap();
+    assert!(matches!(
+        tree.root().kind,
+        crate::PtKind::AltTaken { arm: 0 }
+    ));
 }
 
 proptest! {

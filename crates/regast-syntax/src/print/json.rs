@@ -121,6 +121,9 @@ fn node_json(cursor: Cursor<'_>) -> Value {
             object.insert("rep".into(), json!(rep_name(*kind)));
             object.insert("greedy".into(), json!(greedy));
         }
+        AstKind::Anchor { kind } => {
+            object.insert("anchor".into(), json!(kind));
+        }
         AstKind::Empty | AstKind::Dot | AstKind::Alt { .. } | AstKind::Concat { .. } => {}
     }
     value
