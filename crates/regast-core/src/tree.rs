@@ -538,15 +538,21 @@ mod tests {
 
     #[test]
     fn exact_range_preserves_required_empty_iterations() {
-        let mut matcher = Matcher::new(
-            Pattern::parse("(?:){2}").unwrap(),
-            Disambiguation::Posix,
-            100_000,
-        );
-        let tree = matcher.parse("").unwrap();
-        assert!(matches!(tree.root.kind, PtKind::Repeat { count: 2 }));
-        assert_eq!(tree.root.children.len(), 2);
-        assert!(tree.root.children.iter().all(|child| child.span.is_empty()));
+        for pattern in ["(?:){2}", "(?:){2}(?:)"] {
+            let mut matcher = Matcher::new(
+                Pattern::parse(pattern).unwrap(),
+                Disambiguation::Posix,
+                100_000,
+            );
+            let tree = matcher.parse("").unwrap();
+            let repeat = tree
+                .walk()
+                .find(|node| matches!(node.kind, PtKind::Repeat { .. }))
+                .unwrap();
+            assert!(matches!(repeat.kind, PtKind::Repeat { count: 2 }));
+            assert_eq!(repeat.children.len(), 2);
+            assert!(repeat.children.iter().all(|child| child.span.is_empty()));
+        }
     }
 
     #[test]
