@@ -11,6 +11,7 @@ mod matcher;
 mod mkeps;
 mod pool;
 mod simp;
+mod tagged_nfa;
 mod tree;
 mod value;
 

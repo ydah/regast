@@ -53,3 +53,23 @@ fn find_supports_anchors_and_antimirov_backend() {
     assert!(stdout.contains("\"match_span\": ["));
     assert!(stdout.contains("\"input\": \"zabbb\""));
 }
+
+#[test]
+fn tagged_nfa_backend_is_available_to_parse_and_check() {
+    let parsed = regast()
+        .args(["parse", "^([ab]+)$", "abba", "--backend", "tagged-nfa"])
+        .output()
+        .unwrap();
+    assert!(parsed.status.success());
+    assert!(
+        String::from_utf8(parsed.stdout)
+            .unwrap()
+            .contains("\"group\"")
+    );
+
+    let rejected = regast()
+        .args(["check", "^a$", "ba", "--backend", "tagged-nfa"])
+        .status()
+        .unwrap();
+    assert_eq!(rejected.code(), Some(1));
+}

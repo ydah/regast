@@ -3,4 +3,5 @@ pub enum Backend {
     #[default]
     Derivative,
     Antimirov,
+    TaggedNfa,
 }

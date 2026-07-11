@@ -10,6 +10,7 @@ use crate::{
     lower::lower,
     mkeps::mkeps_at,
     simp::simp,
+    tagged_nfa::TaggedNfa,
     tree::ParseTree,
 };
 
@@ -47,7 +48,7 @@ impl fmt::Display for MatchError {
             Self::NoMatch(error) => error.fmt(formatter),
             Self::SizeLimitExceeded { limit, states } => write!(
                 formatter,
-                "derivative state limit exceeded: {states} states (limit {limit})"
+                "matching state limit exceeded: {states} states (limit {limit})"
             ),
         }
     }
@@ -77,6 +78,7 @@ pub struct Matcher {
     disambiguation: Disambiguation,
     size_limit: usize,
     backend: Backend,
+    tagged_nfa: Option<TaggedNfa>,
 }
 
 impl Matcher {
@@ -94,6 +96,8 @@ impl Matcher {
     ) -> Self {
         let mut pool = IrPool::new();
         let lowering = lower(&pattern, &mut pool, disambiguation);
+        let tagged_nfa =
+            (backend == Backend::TaggedNfa).then(|| TaggedNfa::compile(&pool, lowering.root));
         Self {
             pattern: Arc::new(pattern),
             pool,
@@ -101,6 +105,7 @@ impl Matcher {
             disambiguation,
             size_limit,
             backend,
+            tagged_nfa,
         }
     }
 
@@ -189,6 +194,13 @@ impl Matcher {
     /// Returns [`MatchError::NoMatch`] if the entire input is not in the pattern's language, and
     /// [`MatchError::SizeLimitExceeded`] on resource exhaustion.
     pub fn parse(&mut self, input: &str) -> Result<ParseTree, MatchError> {
+        if self.backend != Backend::Derivative && !self.try_is_match(input)? {
+            return Err(NoMatch {
+                char_index: input.chars().count(),
+                at_end: true,
+            }
+            .into());
+        }
         let value = self.parse_value(input)?;
         Ok(ParseTree::build(
             Arc::clone(&self.pattern),
@@ -248,8 +260,10 @@ impl Matcher {
         base: usize,
         full_len: usize,
     ) -> Result<bool, MatchError> {
-        if self.backend == Backend::Antimirov {
-            return self.try_is_match_antimirov(input, base, full_len);
+        match self.backend {
+            Backend::Antimirov => return self.try_is_match_antimirov(input, base, full_len),
+            Backend::TaggedNfa => return self.try_is_match_tagged_nfa(input, base, full_len),
+            Backend::Derivative => {}
         }
         let mut root = self.lowering.root;
         for (byte_offset, c) in input.char_indices() {
@@ -304,6 +318,26 @@ impl Matcher {
         Ok(states
             .into_iter()
             .any(|state| nullable_at(&mut self.pool, state, position, full_len)))
+    }
+
+    fn try_is_match_tagged_nfa(
+        &self,
+        input: &str,
+        base: usize,
+        full_len: usize,
+    ) -> Result<bool, MatchError> {
+        let nfa = self
+            .tagged_nfa
+            .as_ref()
+            .expect("tagged NFA is compiled for its backend");
+        let states = nfa.state_count();
+        if states > self.size_limit {
+            return Err(MatchError::SizeLimitExceeded {
+                limit: self.size_limit,
+                states,
+            });
+        }
+        Ok(nfa.is_match(&self.pool, input, base, full_len))
     }
 
     fn check_size_limit(&self) -> Result<(), MatchError> {

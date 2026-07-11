@@ -79,6 +79,7 @@ enum BackendArg {
     #[default]
     Derivative,
     Antimirov,
+    TaggedNfa,
 }
 
 impl From<BackendArg> for Backend {
@@ -86,6 +87,7 @@ impl From<BackendArg> for Backend {
         match value {
             BackendArg::Derivative => Self::Derivative,
             BackendArg::Antimirov => Self::Antimirov,
+            BackendArg::TaggedNfa => Self::TaggedNfa,
         }
     }
 }

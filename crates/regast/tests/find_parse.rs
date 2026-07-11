@@ -48,14 +48,22 @@ fn anchors_use_full_input_boundaries_during_search() {
 }
 
 #[test]
-fn antimirov_backend_preserves_search_semantics() {
-    let regex = Regast::builder("^a|ab+$")
-        .backend(Backend::Antimirov)
-        .build()
-        .unwrap();
-    assert!(regex.is_match("a"));
-    assert!(!regex.is_match("zab"));
-    let tree = regex.find_parse("zabbb").unwrap().unwrap();
-    assert_eq!(tree.flatten(), "abbb");
-    assert_eq!(tree.match_span(), Span::new(1, 5));
+fn alternate_backends_preserve_search_and_parse_semantics() {
+    for backend in [Backend::Antimirov, Backend::TaggedNfa] {
+        let regex = Regast::builder("^a|ab+$").backend(backend).build().unwrap();
+        assert!(regex.is_match("a"));
+        assert!(!regex.is_match("zab"));
+        let tree = regex.find_parse("zabbb").unwrap().unwrap();
+        assert_eq!(tree.flatten(), "abbb");
+        assert_eq!(tree.match_span(), Span::new(1, 5));
+
+        let anchored = Regast::builder("^([ab]+)$")
+            .backend(backend)
+            .build()
+            .unwrap()
+            .parse("abba")
+            .unwrap();
+        assert_eq!(anchored.flatten(), "abba");
+        assert_eq!(anchored.group_all(1)[0].span, Span::new(0, 4));
+    }
 }

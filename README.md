@@ -22,12 +22,14 @@ The CLI prints each public representation:
 regast ast '(a|b)*c' --format json --shape tree
 regast parse '(a|b)*c' abac --format sexpr --posix
 regast find '^a|ab+$' zabbb --backend antimirov
+regast parse '^([ab]+)$' abba --backend tagged-nfa
 regast check 'a+' aaa
 regast trace 'a+b' aaab
 ```
 
 Backreferences and lookaround are deliberately outside the regular-language scope. `parse`
 matches the entire input, while `find_parse` and `regast find` return the leftmost-longest match.
-`^` and `$` are evaluated against the boundaries of the full input. Boolean matching can use
-either the derivative or Antimirov partial-derivative backend.
+`^` and `$` are evaluated against the boundaries of the full input. Matching and search can use
+the Brzozowski derivative, Antimirov partial-derivative, or provenance-tagged Thompson NFA
+backend. All three preserve the same parse-tree and disambiguation semantics.
 

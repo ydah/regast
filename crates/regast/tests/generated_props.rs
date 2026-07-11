@@ -156,9 +156,11 @@ proptest! {
         let input: String = chars.into_iter().collect();
         let regast = Regast::new(&pattern).unwrap();
         let antimirov = Regast::builder(&pattern).backend(Backend::Antimirov).build().unwrap();
+        let tagged_nfa = Regast::builder(&pattern).backend(Backend::TaggedNfa).build().unwrap();
         let reference = Regex::new(&format!(r"\A(?:{pattern})\z")).unwrap();
         let expected = reference.is_match(&input);
         prop_assert_eq!(regast.is_match(&input), expected);
         prop_assert_eq!(antimirov.is_match(&input), expected);
+        prop_assert_eq!(tagged_nfa.is_match(&input), expected);
     }
 }
