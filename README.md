@@ -113,5 +113,6 @@ cargo fmt --all -- --check
 
 ## License
 
-Licensed under either the [Apache License, Version 2.0](LICENSE-APACHE) or the
-[MIT License](LICENSE-MIT), at your option.
+Licensed under either the
+[Apache License, Version 2.0](https://github.com/ydah/regast/blob/main/LICENSE-APACHE) or the
+[MIT License](https://github.com/ydah/regast/blob/main/LICENSE-MIT), at your option.
