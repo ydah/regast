@@ -332,7 +332,7 @@ fn select_alt(pool: &IrPool, mut ir: IrId, mut value: Value, arm_count: usize) -
         match value {
             Value::Left(inner) => return (arm, *inner),
             Value::Right(inner) => {
-                let IrKind::Alt(_, right, _) = pool.kind(ir) else {
+                let IrKind::Alt(_, right, _, _) = pool.kind(ir) else {
                     unreachable!("right-associated alternation expected")
                 };
                 ir = *right;
@@ -534,6 +534,19 @@ mod tests {
             assert_eq!(tree.flatten(), input);
             assert_eq!(tree.root.children.len(), input.len(), "pattern {pattern}");
         }
+    }
+
+    #[test]
+    fn exact_range_preserves_required_empty_iterations() {
+        let mut matcher = Matcher::new(
+            Pattern::parse("(?:){2}").unwrap(),
+            Disambiguation::Posix,
+            100_000,
+        );
+        let tree = matcher.parse("").unwrap();
+        assert!(matches!(tree.root.kind, PtKind::Repeat { count: 2 }));
+        assert_eq!(tree.root.children.len(), 2);
+        assert!(tree.root.children.iter().all(|child| child.span.is_empty()));
     }
 
     #[test]

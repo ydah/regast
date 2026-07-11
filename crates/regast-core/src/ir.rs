@@ -24,7 +24,7 @@ pub enum IrKind {
     Zero,
     One,
     Class(ClassSetId, Prov),
-    Alt(IrId, IrId, Prov),
+    Alt(IrId, IrId, Prov, bool),
     Seq(IrId, IrId, Prov),
     Star(IrId, Prov, bool),
 }
@@ -35,7 +35,7 @@ impl IrKind {
         match self {
             Self::Zero | Self::One => None,
             Self::Class(_, prov)
-            | Self::Alt(_, _, prov)
+            | Self::Alt(_, _, prov, _)
             | Self::Seq(_, _, prov)
             | Self::Star(_, prov, _) => Some(*prov),
         }

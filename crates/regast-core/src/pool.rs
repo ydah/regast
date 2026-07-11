@@ -75,8 +75,8 @@ impl IrPool {
         self.intern(IrKind::Class(set, prov))
     }
 
-    pub fn alt(&mut self, left: IrId, right: IrId, prov: Prov) -> IrId {
-        self.intern(IrKind::Alt(left, right, prov))
+    pub fn alt(&mut self, left: IrId, right: IrId, prov: Prov, ordered: bool) -> IrId {
+        self.intern(IrKind::Alt(left, right, prov, ordered))
     }
 
     pub fn seq(&mut self, left: IrId, right: IrId, prov: Prov) -> IrId {
@@ -130,7 +130,7 @@ impl IrPool {
             if !expanded {
                 stack.push((id, true));
                 match self.kind(id) {
-                    IrKind::Alt(left, right, _) | IrKind::Seq(left, right, _) => {
+                    IrKind::Alt(left, right, _, _) | IrKind::Seq(left, right, _) => {
                         stack.push((*right, false));
                         stack.push((*left, false));
                     }
@@ -141,7 +141,7 @@ impl IrPool {
             let value = match self.kind(id) {
                 IrKind::Zero | IrKind::Class(..) => false,
                 IrKind::One | IrKind::Star(..) => true,
-                IrKind::Alt(left, right, _) => {
+                IrKind::Alt(left, right, _, _) => {
                     self.nullable[left.0 as usize].expect("left computed")
                         || self.nullable[right.0 as usize].expect("right computed")
                 }
@@ -153,6 +153,22 @@ impl IrPool {
             self.nullable[id.0 as usize] = Some(value);
         }
         self.nullable[root.0 as usize].expect("root computed")
+    }
+
+    pub(crate) fn prefers_empty(&mut self, root: IrId) -> bool {
+        match self.kind(root).clone() {
+            IrKind::One => true,
+            IrKind::Star(_, _, greedy) => !greedy,
+            IrKind::Alt(left, right, _, true) => {
+                if self.nullable(left) {
+                    self.prefers_empty(left)
+                } else {
+                    self.prefers_empty(right)
+                }
+            }
+            IrKind::Seq(left, right, _) => self.prefers_empty(left) && self.prefers_empty(right),
+            IrKind::Zero | IrKind::Class(..) | IrKind::Alt(..) => false,
+        }
     }
 
     pub(crate) fn add_rect(&mut self, rect: Rect) -> crate::simp::RectId {
@@ -177,7 +193,7 @@ impl IrPool {
             IrKind::Zero => "0".into(),
             IrKind::One => "1".into(),
             IrKind::Class(..) => "class".into(),
-            IrKind::Alt(left, right, _) => {
+            IrKind::Alt(left, right, _, _) => {
                 format!("({}+{})", self.display(*left), self.display(*right))
             }
             IrKind::Seq(left, right, _) => {

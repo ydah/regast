@@ -4,7 +4,7 @@ pub fn mkeps(pool: &mut IrPool, root: IrId) -> Value {
     debug_assert!(pool.nullable(root));
     match pool.kind(root).clone() {
         IrKind::One => Value::Empty,
-        IrKind::Alt(left, right, _) => {
+        IrKind::Alt(left, right, _, _) => {
             if pool.nullable(left) {
                 Value::Left(Box::new(mkeps(pool, left)))
             } else {

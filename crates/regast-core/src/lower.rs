@@ -37,8 +37,14 @@ pub fn lower(pattern: &Pattern, pool: &mut IrPool, disambiguation: Disambiguatio
                 pool.class(set, prov)
             }
             AstKind::Group { inner, .. } => origins.get(*inner).expect("inner lowered")[0],
-            AstKind::Alt { arms } => fold_alt(pattern, &origins, pool, arms, node),
-            AstKind::Concat { parts } => fold_seq(pattern, &origins, pool, parts, node),
+            AstKind::Alt { arms } => fold_alt(
+                &origins,
+                pool,
+                arms,
+                node,
+                disambiguation == Disambiguation::Greedy,
+            ),
+            AstKind::Concat { parts } => fold_seq(&origins, pool, parts, node),
             AstKind::Repeat {
                 inner,
                 kind,
@@ -58,11 +64,11 @@ pub fn lower(pattern: &Pattern, pool: &mut IrPool, disambiguation: Disambiguatio
 }
 
 fn fold_alt(
-    _pattern: &Pattern,
     origins: &NodeMap<Vec<IrId>>,
     pool: &mut IrPool,
     arms: &[NodeId],
     node: NodeId,
+    ordered: bool,
 ) -> IrId {
     let mut iter = arms.iter().rev();
     let mut result = origins
@@ -70,13 +76,12 @@ fn fold_alt(
         .unwrap()[0];
     for arm in iter {
         let left = origins.get(*arm).unwrap()[0];
-        result = pool.alt(left, result, Prov::Ast(node));
+        result = pool.alt(left, result, Prov::Ast(node), ordered);
     }
     result
 }
 
 fn fold_seq(
-    _pattern: &Pattern,
     origins: &NodeMap<Vec<IrId>>,
     pool: &mut IrPool,
     parts: &[NodeId],
@@ -121,8 +126,8 @@ fn lower_range(
     greedy: bool,
     node: NodeId,
 ) -> IrId {
-    let mut suffix = match max {
-        None => pool.star(inner, Prov::Synth(node), greedy),
+    let (mut suffix, has_suffix) = match max {
+        None => (pool.star(inner, Prov::Synth(node), greedy), true),
         Some(max) => {
             let mut optional_suffix = pool.one();
             for _ in 0..max - min {
@@ -133,24 +138,30 @@ fn lower_range(
                 };
                 optional_suffix = optional(pool, seq, greedy, node);
             }
-            optional_suffix
+            (optional_suffix, max > min)
         }
     };
+    if min == 0 {
+        return suffix;
+    }
+    if !has_suffix {
+        suffix = inner;
+        for _ in 1..min {
+            suffix = pool.seq(inner, suffix, Prov::Synth(node));
+        }
+        return suffix;
+    }
     for _ in 0..min {
-        suffix = if suffix == pool.one() {
-            inner
-        } else {
-            pool.seq(inner, suffix, Prov::Synth(node))
-        };
+        suffix = pool.seq(inner, suffix, Prov::Synth(node));
     }
     suffix
 }
 
 fn optional(pool: &mut IrPool, inner: IrId, greedy: bool, node: NodeId) -> IrId {
     if greedy {
-        pool.alt(inner, pool.one(), Prov::Ast(node))
+        pool.alt(inner, pool.one(), Prov::Ast(node), false)
     } else {
-        pool.alt(pool.one(), inner, Prov::Ast(node))
+        pool.alt(pool.one(), inner, Prov::Ast(node), true)
     }
 }
 

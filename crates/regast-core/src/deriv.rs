@@ -14,20 +14,20 @@ pub fn deriv(pool: &mut IrPool, root: IrId, c: char) -> IrId {
                 pool.zero()
             }
         }
-        IrKind::Alt(left, right, prov) => {
+        IrKind::Alt(left, right, prov, ordered) => {
             let left = deriv(pool, left, c);
             let right = deriv(pool, right, c);
-            pool.alt(left, right, prov)
+            pool.alt(left, right, prov, ordered)
         }
         IrKind::Seq(left, right, prov) => {
             let left_deriv = deriv(pool, left, c);
             let sequence = pool.seq(left_deriv, right, prov);
             if pool.nullable(left) {
                 let right_deriv = deriv(pool, right, c);
-                if matches!(pool.kind(left), IrKind::Star(_, _, false)) {
-                    pool.alt(right_deriv, sequence, prov)
+                if pool.prefers_empty(left) {
+                    pool.alt(right_deriv, sequence, prov, false)
                 } else {
-                    pool.alt(sequence, right_deriv, prov)
+                    pool.alt(sequence, right_deriv, prov, false)
                 }
             } else {
                 sequence

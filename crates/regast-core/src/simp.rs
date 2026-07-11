@@ -73,12 +73,18 @@ pub fn simp(pool: &mut IrPool, root: IrId) -> (IrId, RectId) {
                 (result, star_rect)
             }
         }
-        IrKind::Alt(left, right, prov) => simplify_alt(pool, left, right, prov),
+        IrKind::Alt(left, right, prov, ordered) => simplify_alt(pool, left, right, prov, ordered),
         IrKind::Seq(left, right, prov) => simplify_seq(pool, left, right, prov),
     }
 }
 
-fn simplify_alt(pool: &mut IrPool, left: IrId, right: IrId, prov: crate::Prov) -> (IrId, RectId) {
+fn simplify_alt(
+    pool: &mut IrPool,
+    left: IrId,
+    right: IrId,
+    prov: crate::Prov,
+    ordered: bool,
+) -> (IrId, RectId) {
     let (simple_left, left_rect) = simp(pool, left);
     let (simple_right, right_rect) = simp(pool, right);
     if simple_left == pool.zero() {
@@ -89,7 +95,7 @@ fn simplify_alt(pool: &mut IrPool, left: IrId, right: IrId, prov: crate::Prov) -
         let rect = pool.add_rect(Rect::IntoLeft(left_rect));
         return (simple_left, rect);
     }
-    let result = pool.alt(simple_left, simple_right, prov);
+    let result = pool.alt(simple_left, simple_right, prov, ordered);
     let rect = if left_rect.0 == 0 && right_rect.0 == 0 {
         RectId(0)
     } else {

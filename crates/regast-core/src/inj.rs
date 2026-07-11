@@ -3,17 +3,17 @@ use crate::{IrId, IrKind, IrPool, Value, mkeps::mkeps};
 pub fn inj(pool: &mut IrPool, root: IrId, c: char, value: Value) -> Value {
     match (pool.kind(root).clone(), value) {
         (IrKind::Class(..), Value::Empty) => Value::Char(c),
-        (IrKind::Alt(left, _, _), Value::Left(value)) => {
+        (IrKind::Alt(left, _, _, _), Value::Left(value)) => {
             Value::Left(Box::new(inj(pool, left, c, *value)))
         }
-        (IrKind::Alt(_, right, _), Value::Right(value)) => {
+        (IrKind::Alt(_, right, _, _), Value::Right(value)) => {
             Value::Right(Box::new(inj(pool, right, c, *value)))
         }
         (IrKind::Seq(left, _, _), Value::Seq(first, second)) => {
             Value::Seq(Box::new(inj(pool, left, c, *first)), second)
         }
         (IrKind::Seq(left, right, _), Value::Left(value)) => {
-            if matches!(pool.kind(left), IrKind::Star(_, _, false)) {
+            if pool.prefers_empty(left) {
                 Value::Seq(
                     Box::new(mkeps(pool, left)),
                     Box::new(inj(pool, right, c, *value)),
@@ -26,7 +26,7 @@ pub fn inj(pool: &mut IrPool, root: IrId, c: char, value: Value) -> Value {
             }
         }
         (IrKind::Seq(left, right, _), Value::Right(value)) => Value::Seq(
-            if matches!(pool.kind(left), IrKind::Star(_, _, false)) {
+            if pool.prefers_empty(left) {
                 let Value::Seq(first, _) = value.as_ref() else {
                     unreachable!("lazy star continuation must contain Seq")
                 };
@@ -34,7 +34,7 @@ pub fn inj(pool: &mut IrPool, root: IrId, c: char, value: Value) -> Value {
             } else {
                 Box::new(mkeps(pool, left))
             },
-            if matches!(pool.kind(left), IrKind::Star(_, _, false)) {
+            if pool.prefers_empty(left) {
                 let Value::Seq(_, second) = *value else {
                     unreachable!("lazy star continuation must contain Seq")
                 };
